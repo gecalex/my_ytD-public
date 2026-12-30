@@ -237,3 +237,7 @@ xvfb-run -a .venv/bin/python -m pytest tests/ -q     # без дисплея, к
   - `linux-no-nix`: Ubuntu 24.04 (системные GTK4/libadwaita/PyGObject, venv с `--system-site-packages`, `pip install -e '.[dev]'`), pytest под Xvfb и smoke-запуск `my_ytd --hidden` под Xvfb; при возможности — другие версии Python (см. матрицу в workflow);
   - `windows-non-ui`: `windows-latest`, системный Python, venv и `pip install -e '.[dev]'`, не-GUI тесты платформенного слоя Windows (без GTK) — буфер/пути/opener/один экземпляр/автозапуск/CLI/упаковка.
 - Линтеры (входят в devShell, в CI идут до тестов): `nix develop -c ruff check src tests`, `nix develop -c ruff format --check src tests`, `nix develop -c shellcheck scripts/*.sh`; правила ruff — в `ruff.toml`.
+
+## Лицензия
+
+MIT — см. [LICENSE](LICENSE). Проект распространяется «как есть», без гарантий.
