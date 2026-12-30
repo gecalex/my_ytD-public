@@ -1,5 +1,6 @@
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -7,7 +8,12 @@ import pytest
 ROOT = Path(__file__).resolve().parents[1]
 BASH = shutil.which("bash")
 
-pytestmark = pytest.mark.skipif(BASH is None, reason="bash is required")
+# Скрипты install-*.sh — Linux/XDG (bash, systemd, .desktop); на Windows они не
+# запускаются, там свой автозапуск через HKCU Run (test_windows_autostart.py).
+pytestmark = pytest.mark.skipif(
+    BASH is None or sys.platform == "win32",
+    reason="Linux-скрипты автозапуска требуют bash/POSIX",
+)
 
 
 def _tools_dir(tmp_path, *names):

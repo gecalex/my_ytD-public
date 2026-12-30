@@ -1,0 +1,177 @@
+# Установка на Windows (MSYS2 UCRT64)
+
+my_ytD собирается и на Windows 10/11 (x64): GTK4, libadwaita и PyGObject
+берутся из MSYS2, сам пакет ставится из репозитория в venv с
+`--system-site-packages`.
+
+> **Что проверено, а что нет.** На реальной Windows в этом репозитории
+> автоматически проверяется только не-GUI часть (job `windows-non-ui` в CI):
+> платформенный слой без GTK — пути `%APPDATA%`, выбор способа чтения буфера,
+> уведомления через Gio-заглушку, один экземпляр (мьютекс и inbox), автозапуск
+> через PowerShell (запись в тестовый ключ HKCU), открытие папки `explorer`,
+> CLI и упаковка. **Сборка и запуск GUI под MSYS2, живые Win32-вызовы буфера и
+> мьютекса, тосты через Windows-бэкенд GLib и автозапуск в настоящем ключе
+> `Run` на реальной Windows пока не проверялись** — шаги ниже составлены по
+> документации MSYS2 и GTK; первый запуск может потребовать донастройки PATH.
+
+## 1. MSYS2
+
+Установи [MSYS2](https://www.msys2.org/) в `C:\msys64` (путь по умолчанию) и
+открой терминал **MSYS2 UCRT64** из меню «MSYS2» или файла
+`C:\msys64\ucrt64.exe`.
+
+GUI-стек GTK4/libadwaita/PyGObject в MSYS2 собран для среды **UCRT64** (также
+есть CLANG64); в старых инструкциях встречается среда MINGW64 — в ней этих
+пакетов сейчас нет, поэтому используется UCRT64.
+
+## 2. Пакеты
+
+В терминале MSYS2 UCRT64:
+
+```bash
+pacman -Syu
+pacman -S --needed \
+  mingw-w64-ucrt-x86_64-python \
+  mingw-w64-ucrt-x86_64-python-pip \
+  mingw-w64-ucrt-x86_64-python-gobject \
+  mingw-w64-ucrt-x86_64-gtk4 \
+  mingw-w64-ucrt-x86_64-libadwaita \
+  mingw-w64-ucrt-x86_64-ffmpeg
+```
+
+- `python-gobject` даёт `gi` (PyGObject), `gtk4` и `libadwaita` — библиотеки,
+  DLL и typelib'ы GTK4/Adw;
+- `ffmpeg` нужен yt-dlp для слияния видео и звука и для аудио-режима;
+- `yt-dlp` и `tomli-w` приедут из pip при установке пакета;
+- если имя пакета в твоей версии MSYS2 отличается, найди его:
+  `pacman -Ss gtk4`, `pacman -Ss pygobject`, `pacman -Ss libadwaita`.
+
+## 3. Код и установка
+
+```bash
+git clone https://github.com/gecalex/my_ytD-public.git
+cd my_ytD-public
+
+python -m venv --system-site-packages .venv
+.venv/Scripts/python.exe -m pip install -e .
+```
+
+`--system-site-packages` обязателен: PyGObject, GTK4 и libadwaita берутся из
+MSYS2, а не собираются pip'ом (готовых колёс PyGObject для Windows нет).
+
+## 4. Запуск
+
+Из терминала MSYS2 UCRT64:
+
+```bash
+.venv/Scripts/my_ytd.exe
+```
+
+Чтобы запускать приложение из меню «Пуск», ярлыка или автозапуска (не из
+терминала MSYS2), добавь в **пользовательский** `PATH` каталог
+`C:\msys64\ucrt64\bin` — оттуда загружаются DLL GTK/PyGObject. Проверить без
+перезагрузки можно из PowerShell:
+
+```powershell
+$env:Path = "C:\msys64\ucrt64\bin;" + $env:Path
+C:\msys64\ucrt64\bin\python.exe --version
+```
+
+Путь к `my_ytd.exe` — `<папка проекта>\.venv\Scripts\my_ytd.exe`; его же
+принимает автозапуск (`-BinaryPath`) и `MY_YTD_BIN`.
+
+Если `gi` не находится, запускай именно из **MSYS2 UCRT64**, а не из обычной
+PowerShell/CMD: пакеты `mingw-w64-ucrt-x86_64-*` видны только среде UCRT64.
+
+## Что работает на Windows
+
+| Возможность | Windows |
+|---|---|
+| Буфер обмена | читается через Win32 API (`ctypes`), без запуска внешних программ; если Win32 API недоступен — запасной путь PowerShell `Get-Clipboard -Raw` |
+| Уведомления | через встроенный Windows-бэкенд GLib (`Gio.Notification` → тост в области уведомлений); кнопок действий в тосте нет — приходит уведомление с подсказкой, а выбор «Скачать / Только аудио / Пропустить» доступен в окне на вкладке очереди |
+| Открытие папки | `explorer <папка>`; своя команда — настройка `general.open_folder_command` |
+| Конфиг и история | `%APPDATA%\my_ytd\config.toml` и `%APPDATA%\my_ytd\history.json` |
+| Загрузки | по умолчанию `%USERPROFILE%\Downloads\my_ytD\` (как и на Linux — `~/Downloads/my_ytD/`) |
+| Один экземпляр | именованный мьютекс `Local\my_ytD-single-instance`; второй запуск с `my_ytd.exe <url>` / `--settings` передаёт аргументы работающему экземпляру через `%APPDATA%\my_ytd\ipc` и выходит |
+| CLI | `my_ytd.exe <url>`, `--hidden`, `--settings` — как на Linux |
+| Автозапуск | реестр `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` (см. ниже) |
+
+Если ни Win32 API, ни PowerShell недоступны, монитор буфера не запускается —
+приложение работает, а в журнал пишется предупреждение.
+
+## Автозапуск (HKCU Run)
+
+Из терминала MSYS2 UCRT64 (или PowerShell с путём к бинарю):
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\install-windows-autostart.ps1
+```
+
+Скрипт прописывает значение `my_ytD`
+`"<путь к my_ytd.exe>" --hidden` в
+`HKCU:\Software\Microsoft\Windows\CurrentVersion\Run` — права администратора
+не нужны. Путь к бинарю ищется так: `MY_YTD_BIN` / `-BinaryPath` → `my_ytd`
+в `PATH` → `%USERPROFILE%\.local\bin\my_ytd.exe`.
+
+```powershell
+# посмотреть, что будет сделано, ничего не меняя
+powershell -ExecutionPolicy Bypass -File scripts\install-windows-autostart.ps1 -DryRun
+
+# указать путь явно
+powershell -ExecutionPolicy Bypass -File scripts\install-windows-autostart.ps1 -BinaryPath "C:\msys64\home\me\my_ytD-public\.venv\Scripts\my_ytd.exe"
+
+# выключить автозапуск
+powershell -ExecutionPolicy Bypass -File scripts\install-windows-autostart.ps1 -Remove
+```
+
+Чтобы автозапуск (и запуск из меню) нашёл GTK/PyGObject, в пользовательском
+`PATH` должен быть `C:\msys64\ucrt64\bin`; проверка — перезайти в сессию
+Windows после добавления PATH.
+
+Другой способ — ярлык в папке автозагрузки
+`%APPDATA%\Microsoft\Windows\Start Menu\Programs\Startup` со ссылкой на
+`my_ytd.exe --hidden`; скрипт выше делает то же самое через реестр.
+
+## Тесты на Windows
+
+```bash
+python -m venv .venv
+.venv/Scripts/pip.exe install -e ".[dev]"
+.venv/Scripts/python.exe -m pytest -q \
+  tests/test_platform.py tests/test_packaging.py tests/test_folder_opener.py \
+  tests/test_single_instance.py tests/test_cli.py tests/test_gtk_env.py \
+  tests/test_sources.py tests/test_windows_autostart.py
+```
+
+Это не-GUI набор (его же гоняет CI-job `windows-non-ui` на `windows-latest`):
+платформенный слой, пути, открытие папки, один экземпляр, автозапуск,
+CLI и упаковка. Тесты с GTK-виджетами и Gio-приложением требуют установленных
+GTK4/libadwaita/PyGObject и дисплея — на Windows они не входят в CI.
+
+## Обновление и удаление
+
+```bash
+cd my_ytD-public
+git pull
+.venv/Scripts/python.exe -m pip install -e .
+```
+
+Автозапуск выключается `-Remove`; удалить приложение — удалить папку проекта
+(и значение `my_ytD` из `Run`, если автозапуск включался).
+
+## Если что-то не работает
+
+- **`ModuleNotFoundError: No module named 'gi'`** — запущено не из MSYS2
+  UCRT64 или не установлен `mingw-w64-ucrt-x86_64-python-gobject`; venv должен
+  быть создан с `--system-site-packages`.
+- **Не находится DLL GTK/PyGObject при запуске из меню** — добавь
+  `C:\msys64\ucrt64\bin` в пользовательский `PATH`.
+- **Не появляются уведомления** — проверь «Фокус внимания»/«Не беспокоить» и
+  разрешение уведомлений для Python/приложения в параметрах Windows; toast
+  показывается без кнопок действий.
+- **`yt_dlp`/`ffmpeg` не найдены** — установи `mingw-w64-ucrt-x86_64-ffmpeg` и
+  переустанови пакет (`pip install -e .` подтянет `yt-dlp`); `yt-dlp` также
+  ищется в `PATH`.
+- **Буфер обмена не читается** — убедись, что приложение запущено из UCRT64
+  (Win32 API доступен обычному Python на Windows; запасной путь — PowerShell
+  `powershell`/`pwsh` в `PATH`).

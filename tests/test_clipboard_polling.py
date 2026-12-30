@@ -2,6 +2,8 @@ import os
 import subprocess
 import sys
 
+import pytest
+
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
 
 import gi
@@ -249,3 +251,118 @@ def test_poll_returns_remove_for_non_poll_backend(monkeypatch):
     monitor = _monitor(ClipboardBackend("wayland"))
 
     assert monitor._poll() == GLib.SOURCE_REMOVE
+
+
+# --- Windows: нативный Win32-бэкенд (ctypes) без запуска PowerShell ---
+
+
+def _win32_monitor():
+    return ClipboardMonitor(QueueStore(), None, backend=ClipboardBackend("win32"))
+
+
+def _patch_native_reads(monkeypatch, values):
+    """Подменить platform.read_windows_clipboard очередью ответов."""
+    calls = []
+    remaining = list(values)
+
+    def fake_read():
+        calls.append(1)
+        return remaining.pop(0) if remaining else None
+
+    monkeypatch.setattr(
+        clipboard_module.platform_module, "read_windows_clipboard", fake_read
+    )
+    return calls
+
+
+def test_win32_backend_starts_polling_timer(monkeypatch):
+    added = []
+    removed = []
+    monkeypatch.setattr(
+        clipboard_module.GLib,
+        "timeout_add",
+        lambda interval, callback: added.append((interval, callback)) or 43,
+    )
+    monkeypatch.setattr(
+        clipboard_module.GLib, "source_remove", lambda source: removed.append(source)
+    )
+    monitor = _win32_monitor()
+
+    monitor.start()
+    assert added[0][0] == clipboard_module.POLL_INTERVAL_MS
+    assert monitor._poll_source == 43
+
+    monitor.stop()
+    assert removed == [43]
+
+
+def test_win32_poll_reads_native_api_without_subprocess(monkeypatch):
+    calls = _patch_native_reads(
+        monkeypatch,
+        [
+            "https://youtu.be/baseline",
+            "https://youtu.be/baseline",
+            "https://youtu.be/fresh",
+        ],
+    )
+    monkeypatch.setattr(
+        clipboard_module.subprocess,
+        "run",
+        lambda *args, **kwargs: pytest.fail("subprocess.run must not be used"),
+    )
+    monitor = _win32_monitor()
+
+    assert monitor._poll() is True  # baseline
+    assert monitor._queue_store.get_all() == []
+    assert monitor._poll() is True  # тот же текст — дубликата нет
+    assert monitor._poll() is True  # новая ссылка
+    assert [item.url for item in monitor._queue_store.get_all()] == [
+        "https://youtu.be/fresh"
+    ]
+    assert len(calls) == 3
+
+
+def test_win32_poll_empty_buffer_does_not_prime_or_enqueue(monkeypatch):
+    _patch_native_reads(
+        monkeypatch,
+        [None, "https://youtu.be/abc123", "https://youtu.be/abc123"],
+    )
+    monitor = _win32_monitor()
+
+    assert monitor._poll() is True
+    assert monitor._poll_primed is False
+    assert monitor._poll() is True
+    assert monitor._poll_primed is True
+    assert monitor._queue_store.get_all() == []
+
+
+def test_win32_poll_stops_for_unknown_kind(monkeypatch):
+    monitor = _win32_monitor()
+    monitor._backend = ClipboardBackend("telepathy")
+
+    assert monitor._poll() == GLib.SOURCE_REMOVE
+
+
+def test_unavailable_hint_matches_os(monkeypatch):
+    hint_linux = clipboard_module.unavailable_backend_hint(platform="linux")
+    hint_windows = clipboard_module.unavailable_backend_hint(platform="win32")
+    hint_macos = clipboard_module.unavailable_backend_hint(platform="darwin")
+
+    assert "нет ни Wayland (wl-paste), ни X11 (xclip/xsel)" in hint_linux
+    assert "Win32 API буфера или PowerShell" in hint_windows
+    assert "pbpaste" in hint_macos
+
+
+def test_start_without_backend_logs_windows_hint(monkeypatch, caplog):
+    monkeypatch.setattr(
+        clipboard_module.platform_module,
+        "current_os",
+        lambda platform=None: clipboard_module.platform_module.WINDOWS,
+    )
+    monitor = ClipboardMonitor(QueueStore(), None, backend=None)
+
+    with caplog.at_level("WARNING"):
+        monitor.start()
+
+    assert "Win32 API буфера или PowerShell" in caplog.text
+    monitor.stop()

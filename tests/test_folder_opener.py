@@ -17,7 +17,7 @@ def test_auto_prefers_yazi_in_kitty(monkeypatch):
         _which({"yazi": "/usr/bin/yazi", "kitty": "/usr/bin/kitty"}),
     )
 
-    argv = folder_opener.build_open_folder_argv("/data/videos")
+    argv = folder_opener.build_open_folder_argv("/data/videos", platform="linux")
 
     assert argv == ["/usr/bin/kitty", "--directory", "/data/videos", "/usr/bin/yazi"]
 
@@ -29,7 +29,7 @@ def test_auto_falls_back_to_xdg_open(monkeypatch):
         _which({"xdg-open": "/usr/bin/xdg-open"}),
     )
 
-    argv = folder_opener.build_open_folder_argv("/data/videos")
+    argv = folder_opener.build_open_folder_argv("/data/videos", platform="linux")
 
     assert argv == ["/usr/bin/xdg-open", "/data/videos"]
 
@@ -37,7 +37,9 @@ def test_auto_falls_back_to_xdg_open(monkeypatch):
 def test_auto_returns_none_when_nothing_found(monkeypatch):
     monkeypatch.setattr(folder_opener.shutil, "which", _which({}))
 
-    assert folder_opener.build_open_folder_argv("/data/videos") is None
+    assert (
+        folder_opener.build_open_folder_argv("/data/videos", platform="linux") is None
+    )
 
 
 def test_custom_command_substitutes_placeholder():
@@ -56,10 +58,15 @@ def test_custom_command_appends_path_without_placeholder():
 
 def test_custom_command_expands_tilde(monkeypatch):
     monkeypatch.setenv("HOME", "/home/tester")
+    # ntpath.expanduser на Windows смотрит на USERPROFILE, а не на HOME.
+    monkeypatch.setenv("USERPROFILE", "/home/tester")
+    expected = os.path.expanduser("~/Downloads")
+    assert expected.endswith("Downloads")
+    assert "/home/tester" in expected
 
     argv = folder_opener.build_open_folder_argv("~/Downloads", "yazi {path}")
 
-    assert argv == ["yazi", "/home/tester/Downloads"]
+    assert argv == ["yazi", expected]
 
 
 def test_open_folder_spawns_detached_process(tmp_path, monkeypatch):
@@ -80,7 +87,7 @@ def test_open_folder_spawns_detached_process(tmp_path, monkeypatch):
 
     monkeypatch.setattr(folder_opener.subprocess, "Popen", fake_popen)
 
-    assert folder_opener.open_folder(str(tmp_path)) is True
+    assert folder_opener.open_folder(str(tmp_path), platform="linux") is True
     argv, kwargs = created[0]
     assert argv == [
         "/usr/bin/kitty",
@@ -115,7 +122,7 @@ def test_open_folder_spawn_failure_is_logged_not_raised(tmp_path, monkeypatch):
 
     monkeypatch.setattr(folder_opener.subprocess, "Popen", failing_popen)
 
-    assert folder_opener.open_folder(str(tmp_path)) is False
+    assert folder_opener.open_folder(str(tmp_path), platform="linux") is False
 
 
 def test_malformed_custom_command_is_logged_not_raised(tmp_path):

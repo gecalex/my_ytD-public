@@ -37,11 +37,13 @@ class FakeConfig:
 class FakeApplication:
     def __init__(self):
         self.notifications: list[tuple[str, str, str]] = []
+        self.notification_objects: list = []
 
     def send_notification(self, notification_id: str, notification) -> None:
         title = getattr(notification, "my_ytd_title", "")
         body = getattr(notification, "my_ytd_body", "")
         self.notifications.append((notification_id, title, body))
+        self.notification_objects.append(notification)
 
 
 @pytest.fixture
@@ -280,7 +282,7 @@ def test_send_failure_is_logged_not_raised(store, caplog):
     service.shutdown()
 
 
-def test_non_linux_platform_skips_sending(store, app, caplog, monkeypatch):
+def test_macos_platform_skips_sending(store, app, caplog, monkeypatch):
     monkeypatch.setattr(
         notifications_module.platform_module,
         "notifications_supported",
@@ -289,15 +291,100 @@ def test_non_linux_platform_skips_sending(store, app, caplog, monkeypatch):
     monkeypatch.setattr(
         notifications_module.platform_module,
         "current_os",
-        lambda platform=None: "win32",
+        lambda platform=None: notifications_module.platform_module.MACOS,
     )
     service = make_service(app, store)
 
     with caplog.at_level("DEBUG"):
-        store.add("https://www.youtube.com/watch?v=win", title="Windows")
+        store.add("https://www.youtube.com/watch?v=mac", title="macOS")
 
     assert app.notifications == []
     assert "notifications are not supported" in caplog.text
+    service.shutdown()
+
+
+def test_windows_sends_gio_notification_without_dbus(store, app, monkeypatch):
+    monkeypatch.setattr(
+        notifications_module.platform_module,
+        "current_os",
+        lambda platform=None: notifications_module.platform_module.WINDOWS,
+    )
+    dbus_checks = []
+    monkeypatch.setattr(
+        notifications_module,
+        "session_bus_available",
+        lambda: dbus_checks.append(1) or False,
+    )
+    service = make_service(app, store)
+    item = store.add("https://www.youtube.com/watch?v=win", title="Windows")
+
+    assert app.notifications == [
+        (
+            f"my_ytd-detect-{item.id}",
+            "Обнаружена ссылка",
+            "Начинаю загрузку: Windows",
+        )
+    ]
+    # На Windows D-Bus не нужен: уведомление уходит через Win32-бэкенд GLib.
+    assert dbus_checks == []
+    service.shutdown()
+
+
+def test_windows_real_gio_app_delivers_without_session_bus(
+    store, tmp_path, monkeypatch
+):
+    monkeypatch.delenv("DBUS_SESSION_BUS_ADDRESS", raising=False)
+    monkeypatch.setenv("XDG_RUNTIME_DIR", str(tmp_path))
+    monkeypatch.setattr(
+        notifications_module.platform_module,
+        "current_os",
+        lambda platform=None: notifications_module.platform_module.WINDOWS,
+    )
+    app = _RealGioApplication()
+    service = make_service(app, store)
+    item = store.add("https://www.youtube.com/watch?v=winbus", title="Win Bus")
+
+    assert f"my_ytd-detect-{item.id}" in app.notifications
+    assert notifications_module.session_bus_available() is False
+    service.shutdown()
+
+
+def test_windows_choice_notification_drops_buttons_and_adds_hint(
+    store, app, monkeypatch
+):
+    monkeypatch.setattr(
+        notifications_module.platform_module,
+        "current_os",
+        lambda platform=None: notifications_module.platform_module.WINDOWS,
+    )
+    service = make_service(app, store)
+    item = store.add(
+        "https://www.youtube.com/watch?v=choice",
+        title="Choice Me",
+        status=Status.AWAITING_CHOICE,
+    )
+
+    assert len(app.notifications) == 1
+    nid, title, body = app.notifications[0]
+    assert nid == f"my_ytd-choice-{item.id}"
+    assert title == "Ссылка из буфера"
+    assert body == "Choice Me\nВыбери действие в окне my_ytD"
+    assert app.notification_objects[0].my_ytd_buttons == ()
+    service.shutdown()
+
+
+def test_linux_choice_notification_keeps_buttons(store, app):
+    service = make_service(app, store)
+    item = store.add(
+        "https://www.youtube.com/watch?v=choicelinux",
+        title="Choice Linux",
+        status=Status.AWAITING_CHOICE,
+    )
+
+    nid, _title, body = app.notifications[0]
+    assert nid == f"my_ytd-choice-{item.id}"
+    assert body == "Choice Linux"
+    assert len(app.notification_objects[0].my_ytd_buttons) == 3
     service.shutdown()
 
 

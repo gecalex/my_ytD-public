@@ -95,20 +95,32 @@ class NotificationService:
     ) -> None:
         if self._app is None:
             return
+        kind = platform_module.current_os()
         if not platform_module.notifications_supported():
             logger.debug(
                 "notifications are not supported on %s; skipping %s",
-                platform_module.current_os(),
+                kind,
                 notification_id,
             )
             return
-        if isinstance(self._app, Gio.Application) and not session_bus_available():
-            # Gio.Notification идёт через D-Bus org.freedesktop.Notifications;
+        if (
+            kind == platform_module.LINUX
+            and isinstance(self._app, Gio.Application)
+            and not session_bus_available()
+        ):
+            # На Linux Gio.Notification идёт через D-Bus org.freedesktop.Notifications;
             # без сессионной шины отправлять некуда — пишем в журнал и живём дальше.
+            # На Windows шина не нужна: работает встроенный Win32-бэкенд GLib.
             logger.debug(
                 "no D-Bus session bus; skipping notification %s", notification_id
             )
             return
+        if kind == platform_module.WINDOWS and buttons:
+            # Win32-бэкенд GLib показывает простой тост и не умеет кнопки действий
+            # (GNotification.add_button он игнорирует с предупреждением). Кнопки
+            # убираем, а пользователю говорим, где сделать выбор.
+            body = f"{body}\nВыбери действие в окне my_ytD"
+            buttons = ()
         notification = Gio.Notification.new(title)
         notification.set_body(body)
         for label, target in buttons:
@@ -120,6 +132,7 @@ class NotificationService:
         # so tests can inspect emitted notifications without a real daemon.
         notification.my_ytd_title = title
         notification.my_ytd_body = body
+        notification.my_ytd_buttons = tuple(buttons)
         try:
             self._app.send_notification(notification_id, notification)
         except Exception as exc:

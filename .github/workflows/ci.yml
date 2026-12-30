@@ -195,3 +195,35 @@ jobs:
             tests/test_sources.py \
             tests/test_queue_store.py \
             tests/test_history.py
+
+  windows-non-ui:
+    name: windows-non-ui (Windows, non-UI tests)
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Python version
+        shell: pwsh
+        run: python --version
+
+      - name: Install package (pip install -e .)
+        shell: pwsh
+        run: |
+          python -m venv .venv
+          .venv\Scripts\python.exe -m pip install --upgrade pip
+          .venv\Scripts\pip.exe install -e ".[dev]"
+
+      - name: Core tests (non-UI platform layer)
+        shell: pwsh
+        run: |
+          .venv\Scripts\python.exe -m pytest -q `
+            tests/test_platform.py `
+            tests/test_packaging.py `
+            tests/test_folder_opener.py `
+            tests/test_single_instance.py `
+            tests/test_cli.py `
+            tests/test_gtk_env.py `
+            tests/test_sources.py `
+            tests/test_windows_autostart.py

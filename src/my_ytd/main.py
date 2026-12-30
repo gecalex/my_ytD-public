@@ -22,10 +22,11 @@ from .application.download_orchestrator import DownloadOrchestrator
 from .application.history import HistoryStore
 from .application.queue_store import QueueStore
 from .application.sources import match_url
+from .infrastructure import single_instance
 from .infrastructure.disk_monitor import DiskMonitor
 from .infrastructure.network_monitor import NetworkMonitor
 from .infrastructure.notifications import NotificationService
-from .infrastructure.platform import select_clipboard_backend
+from .infrastructure.platform import WINDOWS, current_os, select_clipboard_backend
 from .window import MyYtdWindow
 
 logger = logging.getLogger(__name__)
@@ -51,6 +52,8 @@ class MyYtdApplication(Adw.Application):
         self._pending_settings = False
         self._pending_urls = False
         self._held = False
+        self._inbox_dir: str | None = None
+        self._inbox_source = 0
         # Кнопки уведомления «ссылка из буфера»: target = "<choice>|<item_id>".
         choose = Gio.SimpleAction.new("choose", GLib.VariantType.new("s"))
         choose.connect("activate", self._on_choose_action)
@@ -130,8 +133,9 @@ class MyYtdApplication(Adw.Application):
             self.window.shutdown()
         self.window = None
 
-    def do_command_line(self, command_line):
-        args = command_line.get_arguments()[1:]
+    def _apply_cli_args(self, args: list[str]) -> None:
+        """Применить аргументы запуска: свои из командной строки или второго
+        экземпляра (Windows, inbox)."""
         hidden, settings, urls = parse_cli_args(args)
         self._start_hidden = resolve_start_hidden(
             activated=self._activated,
@@ -153,9 +157,36 @@ class MyYtdApplication(Adw.Application):
                 ):
                     continue
                 self.queue_store.add(url, source=source_id)
+
+    def do_command_line(self, command_line):
+        self._apply_cli_args(command_line.get_arguments()[1:])
         return 0
 
+    def attach_inbox(self, inbox_dir: str | None = None) -> None:
+        r"""Принимать аргументы от второго экземпляра (Windows single-instance).
+
+        Inbox — каталог с JSON-заявками в ``%APPDATA%\my_ytd\ipc``; старые
+        заявки упавшего процесса отбрасываются, новые применяются раз в 250 мс.
+        """
+        self._inbox_dir = (
+            single_instance.default_inbox_dir() if inbox_dir is None else inbox_dir
+        )
+        single_instance.clear_requests(self._inbox_dir)
+        if not self._inbox_source:
+            self._inbox_source = GLib.timeout_add(
+                single_instance.INBOX_POLL_INTERVAL_MS, self._poll_inbox
+            )
+
+    def _poll_inbox(self) -> bool:
+        if self._inbox_dir is not None:
+            for args in single_instance.take_requests(self._inbox_dir):
+                self._apply_cli_args(args)
+        return GLib.SOURCE_CONTINUE
+
     def do_shutdown(self):
+        if self._inbox_source:
+            GLib.source_remove(self._inbox_source)
+            self._inbox_source = 0
         if self.clipboard_monitor is not None:
             self.clipboard_monitor.stop()
             self.clipboard_monitor = None
@@ -175,8 +206,22 @@ class MyYtdApplication(Adw.Application):
 
 def main():
     logging.basicConfig(level=logging.INFO, format="%(name)s: %(message)s")
+    lock = None
+    if current_os() == WINDOWS:
+        # На Windows GApplication не даёт single-instance (нет D-Bus):
+        # первый экземпляр держит мьютекс и inbox, второй передаёт аргументы.
+        status, lock = single_instance.acquire_or_forward(sys.argv[1:])
+        if status == "secondary":
+            logger.info("аргументы переданы запущенному экземпляру my_ytD")
+            return 0
     app = MyYtdApplication()
-    return app.run(sys.argv)
+    if lock is not None:
+        app.attach_inbox()
+    try:
+        return app.run(sys.argv)
+    finally:
+        if lock is not None:
+            lock.release()
 
 
 if __name__ == "__main__":

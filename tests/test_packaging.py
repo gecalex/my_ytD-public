@@ -19,7 +19,9 @@ def _flake_version() -> str:
     flake = ROOT / "flake.nix"
     if not flake.is_file():
         pytest.skip("flake.nix is not available outside the source tree")
-    match = re.search(r'^\s*version = "([^"]+)";', flake.read_text(), re.MULTILINE)
+    match = re.search(
+        r'^\s*version = "([^"]+)";', flake.read_text(encoding="utf-8"), re.MULTILINE
+    )
     assert match is not None, "version not found in flake.nix"
     return match.group(1)
 
@@ -68,7 +70,9 @@ def test_console_script_target_exists():
     if not path.is_file():
         pytest.skip("package sources are not available outside the source tree")
 
-    assert re.search(rf"^def {re.escape(func)}\(", path.read_text(), re.MULTILINE)
+    assert re.search(
+        rf"^def {re.escape(func)}\(", path.read_text(encoding="utf-8"), re.MULTILINE
+    )
 
 
 def test_requires_python_allows_current_interpreter():

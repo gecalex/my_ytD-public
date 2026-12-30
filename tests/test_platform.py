@@ -1,5 +1,6 @@
 import os
 import sys
+from types import SimpleNamespace
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
 
@@ -24,30 +25,38 @@ def test_linux_config_dir_is_xdg_like_before(monkeypatch):
     monkeypatch.setenv("HOME", "/home/tester")
     monkeypatch.delenv("XDG_CONFIG_HOME", raising=False)
 
-    assert platform_paths.config_dir() == "/home/tester/.config/my_ytd"
-    assert platform_paths.config_path() == "/home/tester/.config/my_ytd/config.toml"
-    assert platform_paths.history_path() == "/home/tester/.config/my_ytd/history.json"
+    config_dir = os.path.join("/home/tester", ".config", "my_ytd")
+    assert platform_paths.config_dir(platform="linux") == config_dir
+    assert platform_paths.config_path(platform="linux") == os.path.join(
+        config_dir, "config.toml"
+    )
+    assert platform_paths.history_path(platform="linux") == os.path.join(
+        config_dir, "history.json"
+    )
 
 
 def test_linux_honors_absolute_xdg_config_home(monkeypatch):
     monkeypatch.setenv("HOME", "/home/tester")
     monkeypatch.setenv("XDG_CONFIG_HOME", "/tmp/xdg-config")
 
-    assert platform_paths.config_dir() == "/tmp/xdg-config/my_ytd"
+    assert platform_paths.config_dir(platform="linux") == os.path.join(
+        "/tmp/xdg-config", "my_ytd"
+    )
 
 
 def test_linux_ignores_relative_xdg_config_home():
     env = {"HOME": "/home/tester", "XDG_CONFIG_HOME": "relative/config"}
 
-    assert platform_paths.config_dir(environ=env) == "/home/tester/.config/my_ytd"
+    assert platform_paths.config_dir(platform="linux", environ=env) == os.path.join(
+        "/home/tester", ".config", "my_ytd"
+    )
 
 
 def test_windows_config_dir_uses_appdata():
     env = {"APPDATA": "/appdata/roaming", "USERPROFILE": "/users/tester"}
 
-    assert (
-        platform_paths.config_dir(platform="win32", environ=env)
-        == "/appdata/roaming/my_ytd"
+    assert platform_paths.config_dir(platform="win32", environ=env) == os.path.join(
+        "/appdata/roaming", "my_ytd"
     )
 
 
@@ -176,7 +185,23 @@ def test_select_clipboard_macos_polling():
     )
 
 
-def test_select_clipboard_windows_powershell():
+def test_select_clipboard_windows_prefers_win32_api(monkeypatch):
+    monkeypatch.setattr(platform_module, "_win32_clipboard_available", lambda: True)
+    backend = platform_module.select_clipboard_backend(
+        environ={},
+        which=_which(
+            {"powershell": r"C:\Windows\powershell.exe", "pwsh": "/usr/bin/pwsh"}
+        ),
+        platform="win32",
+    )
+
+    assert backend == platform_module.ClipboardBackend("win32")
+
+
+def test_select_clipboard_windows_powershell_fallback(monkeypatch):
+    # Если Win32 API недоступен (нет ctypes.windll), остаётся прежний путь
+    # через PowerShell/pwsh.
+    monkeypatch.setattr(platform_module, "_win32_clipboard_available", lambda: False)
     backend = platform_module.select_clipboard_backend(
         environ={},
         which=_which({"powershell": r"C:\Windows\powershell.exe"}),
@@ -203,7 +228,125 @@ def test_select_clipboard_windows_powershell():
     )
 
 
-def test_notifications_supported_only_on_linux():
+def test_select_clipboard_windows_win32_does_not_need_external_tools(monkeypatch):
+    monkeypatch.setattr(platform_module, "_win32_clipboard_available", lambda: True)
+    backend = platform_module.select_clipboard_backend(
+        environ={}, which=_which({}), platform="win32"
+    )
+
+    assert backend == platform_module.ClipboardBackend("win32")
+
+
+def test_notifications_supported_on_linux_and_windows():
     assert platform_module.notifications_supported("linux") is True
+    assert platform_module.notifications_supported("win32") is True
     assert platform_module.notifications_supported("darwin") is False
-    assert platform_module.notifications_supported("win32") is False
+
+
+def test_win32_clipboard_api_detection_follows_ctypes_windll(monkeypatch):
+    monkeypatch.setattr(platform_module, "ctypes", SimpleNamespace())
+    assert platform_module._win32_clipboard_available() is False
+    assert platform_module._win32_clipboard_api() is None
+
+    monkeypatch.setattr(platform_module, "ctypes", SimpleNamespace(windll=object()))
+    assert platform_module._win32_clipboard_available() is True
+
+
+class _FakeClipboardApi:
+    """Фейковый Win32 API буфера: пишет вызовы и отдаёт заданные результаты."""
+
+    def __init__(
+        self,
+        text="https://youtu.be/win32",
+        *,
+        open_ok=True,
+        handle=0x1234,
+        pointer=0x5678,
+        read_error=None,
+    ):
+        self.text = text
+        self.open_ok = open_ok
+        self.handle = handle
+        self.pointer = pointer
+        self.read_error = read_error
+        self.calls = []
+
+    def open_clipboard(self):
+        self.calls.append(("open",))
+        return self.open_ok
+
+    def get_clipboard_data(self, fmt):
+        self.calls.append(("get", fmt))
+        return self.handle
+
+    def global_lock(self, handle):
+        self.calls.append(("lock", handle))
+        return self.pointer
+
+    def global_unlock(self, handle):
+        self.calls.append(("unlock", handle))
+
+    def close_clipboard(self):
+        self.calls.append(("close",))
+
+    def wstring_at(self, pointer):
+        self.calls.append(("wstring", pointer))
+        if self.read_error is not None:
+            raise self.read_error
+        return self.text
+
+
+def test_read_windows_clipboard_reads_unicode_text_and_releases():
+    api = _FakeClipboardApi()
+
+    assert platform_module.read_windows_clipboard(api) == "https://youtu.be/win32"
+    assert api.calls == [
+        ("open",),
+        ("get", platform_module.CF_UNICODETEXT),
+        ("lock", 0x1234),
+        ("wstring", 0x5678),
+        ("unlock", 0x1234),
+        ("close",),
+    ]
+
+
+def test_read_windows_clipboard_none_when_open_fails():
+    api = _FakeClipboardApi(open_ok=False)
+
+    assert platform_module.read_windows_clipboard(api) is None
+    assert api.calls == [("open",)]
+
+
+def test_read_windows_clipboard_none_for_empty_buffer():
+    api = _FakeClipboardApi(handle=0)
+
+    assert platform_module.read_windows_clipboard(api) is None
+    assert api.calls == [("open",), ("get", platform_module.CF_UNICODETEXT), ("close",)]
+
+
+def test_read_windows_clipboard_none_when_lock_fails():
+    api = _FakeClipboardApi(pointer=0)
+
+    assert platform_module.read_windows_clipboard(api) is None
+    assert api.calls == [
+        ("open",),
+        ("get", platform_module.CF_UNICODETEXT),
+        ("lock", 0x1234),
+        ("close",),
+    ]
+
+
+def test_read_windows_clipboard_error_releases_handles(caplog):
+    api = _FakeClipboardApi(read_error=OSError("boom"))
+
+    with caplog.at_level("DEBUG"):
+        assert platform_module.read_windows_clipboard(api) is None
+
+    assert api.calls[-2:] == [("unlock", 0x1234), ("close",)]
+    assert "Win32 clipboard read failed" in caplog.text
+
+
+def test_read_windows_clipboard_none_without_win32(monkeypatch):
+    monkeypatch.setattr(platform_module, "_win32_clipboard_api", lambda: None)
+
+    assert platform_module.read_windows_clipboard() is None

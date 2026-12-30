@@ -4,6 +4,47 @@
 версии — [SemVer](https://semver.org/lang/ru/). Версия пакета задаётся в `flake.nix`,
 `pyproject.toml` и `src/my_ytd/__init__.py` и должна совпадать с тегом `vX.Y.Z`.
 
+## [0.7.0] - 2026-12-30
+
+### Добавлено
+
+- Windows: буфер обмена читается через Win32 API (`ctypes`,
+  `CF_UNICODETEXT`) без запуска внешних программ; если Win32 API недоступен,
+  остаётся запасной путь PowerShell/pwsh (`Get-Clipboard -Raw`). Выбор backend'а
+  в `platform.py`, опрос по таймеру и понятная подсказка в журнале при
+  отсутствии способа чтения — по ОС.
+- Windows: уведомления идут через встроенный Windows-бэкенд GLib
+  (`Gio.Notification`), без D-Bus-шины. Кнопок действий в тосте нет: к
+  уведомлению выбора добавляется подсказка, а сам выбор доступен в окне.
+- Windows: один экземпляр приложения — именованный мьютекс
+  `Local\my_ytD-single-instance` и файловый inbox
+  `%APPDATA%\my_ytd\ipc`; второй запуск (`my_ytd <url>`, `--settings`,
+  `--hidden`) передаёт аргументы работающему экземпляру и выходит.
+- Автозапуск Windows: `scripts/install-windows-autostart.ps1` прописывает
+  `"<путь к my_ytd.exe>" --hidden` в
+  `HKCU:\Software\Microsoft\Windows\CurrentVersion\Run` (значение
+  `my_ytD`); есть `-Remove`, `-DryRun`, `-BinaryPath`/`MY_YTD_BIN`.
+- Установка на Windows: [docs/INSTALL-WINDOWS.md](docs/INSTALL-WINDOWS.md) —
+  MSYS2 UCRT64, пакеты GTK4/libadwaita/PyGObject, venv с
+  `--system-site-packages`, PATH для запуска вне MSYS2, автозапуск, тесты и
+  честный список «что проверено, а что нет»; README — разделы про Windows.
+- CI: job `windows-non-ui` на `windows-latest` — не-GUI тесты платформенного
+  слоя (буфер, пути, opener, один экземпляр, автозапуск через PowerShell, CLI,
+  упаковка).
+
+### Изменено
+
+- `notifications_supported()` — True для Linux и Windows; macOS по-прежнему
+  пропускается (следующая фаза).
+- `main.py`: общий `_apply_cli_args` для командной строки и inbox второго
+  экземпляра; на Windows при старте — acquire/forward и таймер inbox.
+  Linux-путь (GApplication single-instance через D-Bus) не изменился.
+- Тесты платформенного слоя детерминированы на Windows: Linux-пути и opener
+  явно передают `platform="linux"`, пути сравниваются через `os.path.join`;
+  `tests/test_autostart.py` пропускается на Windows (скрипты Linux/XDG).
+- NixOS/Wayland: без изменений — `wl-paste --watch`, yazi+kitty/xdg-open,
+  уведомления через D-Bus, конфиг `~/.config/my_ytd`.
+
 ## [0.6.0] - 2026-12-30
 
 ### Добавлено

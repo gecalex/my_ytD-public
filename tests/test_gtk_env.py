@@ -29,7 +29,9 @@ def test_disable_gdk_portals_sets_env(monkeypatch):
 
 
 def test_main_disables_gdk_portals_before_gtk_import():
-    source = (Path(__file__).parent.parent / "src" / "my_ytd" / "main.py").read_text()
+    source = (Path(__file__).parent.parent / "src" / "my_ytd" / "main.py").read_text(
+        encoding="utf-8"
+    )
     assert source.index("disable_gdk_portals()") < source.index("import gi")
     assert source.index("from .gtk_env import disable_gdk_portals") < source.index(
         "import gi"

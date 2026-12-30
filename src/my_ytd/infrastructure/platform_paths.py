@@ -1,9 +1,9 @@
 """Каталоги приложения для разных ОС.
 
 Linux (и прочие POSIX) — XDG: ``$XDG_CONFIG_HOME/my_ytd`` или
-``~/.config/my_ytd``, как приложение и хранило конфиг с историей. Windows и
-macOS — заготовка под ``%APPDATA%`` и ``~/Library/Application Support``:
-реальные ОС появятся в следующих фазах, пути уже выбираются здесь.
+``~/.config/my_ytd``, как приложение и хранило конфиг с историей. Windows —
+``%APPDATA%\\my_ytd`` (или ``%USERPROFILE%\\AppData\\Roaming\\my_ytd``);
+macOS — ``~/Library/Application Support/my_ytd`` (заготовка следующей фазы).
 """
 
 from __future__ import annotations

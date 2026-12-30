@@ -1,20 +1,29 @@
 """Платформенный слой: определение ОС и выбор системных помощников.
 
-Модуль намеренно не импортирует ``gi``: выбор backend'а буфера обмена и
-проверки ОС доступны из тестов и CLI без GTK. Linux — основной таргет;
-Windows/macOS здесь только заготовки для следующих фаз.
+Модуль намеренно не импортирует ``gi``: выбор backend'а буфера обмена,
+чтение Win32-буфера и проверки ОС доступны из тестов и CLI без GTK.
+Linux — основной таргет; Windows читает буфер через Win32 API (ctypes) и
+показывает уведомления через встроенный Windows-бэкенд GLib; macOS — заготовка
+следующей фазы (``pbpaste`` и пути уже есть).
 """
 
 from __future__ import annotations
 
+import ctypes
+import logging
 import os
 import shutil
 import sys
 from collections.abc import Callable, Mapping
 
+logger = logging.getLogger(__name__)
+
 LINUX = "linux"
 MACOS = "macos"
 WINDOWS = "windows"
+
+# Формат буфера обмена Windows для Unicode-текста (WinUser.h).
+CF_UNICODETEXT = 13
 
 
 def current_os(platform: str | None = None) -> str:
@@ -36,8 +45,9 @@ class ClipboardBackend:
 
     ``kind == "wayland"`` — long-lived поток ``wl-paste --watch`` (его ведёт
     ``ClipboardMonitor``); ``kind == "poll"`` — периодический запуск ``command``
-    (``xclip``/``xsel``/``pbpaste``/PowerShell); ``None`` из
-    ``select_clipboard_backend`` — мониторинг недоступен.
+    (``xclip``/``xsel``/``pbpaste``/PowerShell); ``kind == "win32"`` — периодическое
+    чтение через Win32 API (ctypes); ``None`` из ``select_clipboard_backend`` —
+    мониторинг недоступен.
     """
 
     __slots__ = ("command", "kind")
@@ -76,6 +86,9 @@ def select_clipboard_backend(
     kind = current_os(platform)
 
     if kind == WINDOWS:
+        if _win32_clipboard_available():
+            return ClipboardBackend("win32")
+        # Запасной путь, если Win32-API недоступен (усечённый Python без ctypes.windll).
         for shell in ("powershell", "pwsh"):
             if finder(shell):
                 return ClipboardBackend(
@@ -104,10 +117,113 @@ def select_clipboard_backend(
     return None
 
 
+def _win32_clipboard_available() -> bool:
+    """Доступен ли Win32 API буфера обмена через ``ctypes.windll``."""
+    return getattr(ctypes, "windll", None) is not None
+
+
+class _Win32ClipboardApi:
+    """Тонкая обёртка над Win32 API буфера обмена (ctypes).
+
+    ``OpenClipboard``/``GetClipboardData``/``CloseClipboard`` живут в user32,
+    ``GlobalLock``/``GlobalUnlock`` — в kernel32. Прототипы задаются явно:
+    без ``restype = c_void_p`` ctypes обрезает 64-битные хендлы до int.
+    """
+
+    __slots__ = ("_user32", "_kernel32")
+
+    def __init__(self, user32, kernel32, ctypes_module=ctypes):
+        self._user32 = user32
+        self._kernel32 = kernel32
+        user32.OpenClipboard.argtypes = [ctypes_module.c_void_p]
+        user32.OpenClipboard.restype = ctypes_module.c_int
+        user32.GetClipboardData.argtypes = [ctypes_module.c_uint]
+        user32.GetClipboardData.restype = ctypes_module.c_void_p
+        user32.CloseClipboard.argtypes = []
+        user32.CloseClipboard.restype = ctypes_module.c_int
+        kernel32.GlobalLock.argtypes = [ctypes_module.c_void_p]
+        kernel32.GlobalLock.restype = ctypes_module.c_void_p
+        kernel32.GlobalUnlock.argtypes = [ctypes_module.c_void_p]
+        kernel32.GlobalUnlock.restype = ctypes_module.c_int
+
+    def open_clipboard(self) -> bool:
+        return bool(self._user32.OpenClipboard(None))
+
+    def get_clipboard_data(self, fmt: int):
+        return self._user32.GetClipboardData(fmt)
+
+    def global_lock(self, handle):
+        return self._kernel32.GlobalLock(handle)
+
+    def global_unlock(self, handle) -> None:
+        self._kernel32.GlobalUnlock(handle)
+
+    def close_clipboard(self) -> None:
+        self._user32.CloseClipboard()
+
+    def wstring_at(self, pointer) -> str:
+        return ctypes.wstring_at(pointer)
+
+
+def _win32_clipboard_api() -> _Win32ClipboardApi | None:
+    """Собрать Win32-обёртку или вернуть ``None`` вне Windows/без ctypes.windll."""
+    windll = getattr(ctypes, "windll", None)
+    if windll is None:
+        return None
+    try:
+        return _Win32ClipboardApi(windll.user32, windll.kernel32)
+    except (AttributeError, OSError):
+        logger.debug("Win32 clipboard API unavailable", exc_info=True)
+        return None
+
+
+def read_windows_clipboard(api: _Win32ClipboardApi | None = None) -> str | None:
+    """Прочитать Unicode-текст из буфера обмена Windows через Win32 API.
+
+    Возвращает ``None``, если буфер пуст, содержит не текст, открыть его не
+    удалось или Win32 API недоступен. Открытый буфер и захваченная память
+    освобождаются в ``finally`` при любом исходе.
+    """
+    if api is None:
+        api = _win32_clipboard_api()
+    if api is None:
+        return None
+    opened = False
+    locked = None
+    try:
+        if not api.open_clipboard():
+            return None
+        opened = True
+        handle = api.get_clipboard_data(CF_UNICODETEXT)
+        if not handle:
+            return None
+        pointer = api.global_lock(handle)
+        if not pointer:
+            return None
+        # GlobalUnlock принимает HGLOBAL, а не указатель из GlobalLock.
+        locked = handle
+        return api.wstring_at(pointer)
+    except (OSError, ValueError, ctypes.ArgumentError):
+        logger.debug("Win32 clipboard read failed", exc_info=True)
+        return None
+    finally:
+        if locked is not None:
+            try:
+                api.global_unlock(locked)
+            except (OSError, ValueError, ctypes.ArgumentError):
+                logger.debug("Win32 clipboard unlock failed", exc_info=True)
+        if opened:
+            try:
+                api.close_clipboard()
+            except (OSError, ValueError, ctypes.ArgumentError):
+                logger.debug("Win32 clipboard close failed", exc_info=True)
+
+
 def notifications_supported(platform: str | None = None) -> bool:
     """Есть ли у GApplication backend уведомлений.
 
-    ``Gio.Notification`` ходит через D-Bus ``org.freedesktop.Notifications`` —
-    это Linux. На других ОС отправка пропускается до нативных тостов (фазы 2–3).
+    Linux — D-Bus ``org.freedesktop.Notifications``; Windows — встроенный
+    Win32-бэкенд GLib (``GNotification`` → тост в области уведомлений; кнопки
+    действий он не поддерживает). macOS — следующая фаза, отправка пропускается.
     """
-    return current_os(platform) == LINUX
+    return current_os(platform) in (LINUX, WINDOWS)

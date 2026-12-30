@@ -4,6 +4,7 @@ from typing import Optional
 
 from gi.repository import Gio, GLib
 
+from ..infrastructure import platform as platform_module
 from ..infrastructure.platform import ClipboardBackend
 from .models import Status
 from .queue_store import QueueStore
@@ -17,13 +18,33 @@ logger = logging.getLogger(__name__)
 RESTART_DELAY_SECONDS = 2
 MAX_RESTART_DELAY_SECONDS = 30
 
-# X11 (xclip/xsel), macOS (pbpaste) и Windows (PowerShell) читаются опросом:
-# отдельного watch-режима у этих утилит нет. Интервал — компромисс между
-# отзывчивостью и лишними запусками процесса.
+# X11 (xclip/xsel), macOS (pbpaste) и Windows (Win32 API/PowerShell) читаются
+# опросом: отдельного watch-режима у этих утилит нет. Интервал — компромисс
+# между отзывчивостью и лишними запусками процесса.
 POLL_INTERVAL_MS = 500
 POLL_TIMEOUT_SECONDS = 2
 
 _DEFAULT_BACKEND = object()
+
+# Подсказка в лог, когда backend'а нет: текст различается по ОС, чтобы
+# пользователь понимал, что именно поставить/починить.
+_UNAVAILABLE_HINTS = {
+    platform_module.WINDOWS: (
+        "Мониторинг буфера обмена недоступен: не найден Win32 API буфера "
+        "или PowerShell (powershell/pwsh)"
+    ),
+    platform_module.MACOS: "Мониторинг буфера обмена недоступен: не найден pbpaste",
+    platform_module.LINUX: (
+        "Мониторинг буфера обмена недоступен: нет ни Wayland (wl-paste), "
+        "ни X11 (xclip/xsel)"
+    ),
+}
+
+
+def unavailable_backend_hint(platform: str | None = None) -> str:
+    """Текст предупреждения для ``ClipboardMonitor.start()`` при ``backend is None``."""
+    kind = platform_module.current_os(platform)
+    return _UNAVAILABLE_HINTS.get(kind, _UNAVAILABLE_HINTS[platform_module.LINUX])
 
 
 def extract_source_url(text: str) -> Optional[tuple[str, str]]:
@@ -62,15 +83,12 @@ class ClipboardMonitor:
     def start(self) -> None:
         backend = self._backend
         if backend is None:
-            logger.warning(
-                "Мониторинг буфера обмена недоступен: нет ни Wayland (wl-paste), "
-                "ни X11 (xclip/xsel)"
-            )
+            logger.warning("%s", unavailable_backend_hint())
             return
         if backend.kind == "wayland":
             self._start_wayland()
             return
-        if backend.kind == "poll":
+        if backend.kind in ("poll", "win32"):
             self._start_polling()
             return
         logger.warning("Неизвестный backend буфера обмена: %r", backend.kind)
@@ -118,11 +136,14 @@ class ClipboardMonitor:
         self._poll_source = GLib.timeout_add(POLL_INTERVAL_MS, self._poll)
 
     def _poll(self) -> bool:
-        """Один такт опроса буфера (xclip/xsel/pbpaste/PowerShell)."""
+        """Один такт опроса буфера (xclip/xsel/pbpaste/Win32 API/PowerShell)."""
         backend = self._backend
-        if backend is None or backend.kind != "poll":
+        if backend is None or backend.kind not in ("poll", "win32"):
             return GLib.SOURCE_REMOVE
-        text = self._read_clipboard(backend.command)
+        if backend.kind == "win32":
+            text = self._read_win32_clipboard()
+        else:
+            text = self._read_clipboard(backend.command)
         if text is not None:
             if not self._poll_primed:
                 # Первое чтение — снимок текущего буфера: ссылка, скопированная
@@ -134,6 +155,11 @@ class ClipboardMonitor:
                 for line in text.splitlines():
                     self._handle_clipboard_text(line)
         return True
+
+    @staticmethod
+    def _read_win32_clipboard() -> Optional[str]:
+        """Прочитать буфер Windows через Win32 API (без запуска процессов)."""
+        return platform_module.read_windows_clipboard()
 
     @staticmethod
     def _read_clipboard(command: tuple[str, ...]) -> Optional[str]:
