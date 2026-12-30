@@ -1,0 +1,10 @@
+[Unit]
+Description=Weekly my_ytD live smoke (Mon 14:10)
+
+[Timer]
+OnCalendar=Mon 14:10
+RandomizedDelaySec=2m
+Unit=my_ytd-smoke.service
+
+[Install]
+WantedBy=timers.target

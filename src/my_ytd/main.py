@@ -1,0 +1,173 @@
+import logging
+import sys
+
+from .gtk_env import disable_gdk_portals
+
+# До импорта GTK: иначе Gtk.FileDialog уходит в xdg-desktop-portal (FileChooser),
+# который в сессии niri сломан, и кнопка «Обзор» в настройках молча не работает.
+disable_gdk_portals()
+
+import gi
+
+gi.require_version("Gtk", "4.0")
+gi.require_version("Adw", "1")
+
+from gi.repository import Adw, Gio, GLib
+
+from .application.choice import apply_choice, decode_action_target
+from .application.cli import parse_cli_args, resolve_start_hidden
+from .application.clipboard_monitor import ClipboardMonitor
+from .application.config_service import ConfigService
+from .application.download_orchestrator import DownloadOrchestrator
+from .application.history import HistoryStore
+from .application.queue_store import QueueStore
+from .application.sources import match_url
+from .infrastructure.disk_monitor import DiskMonitor
+from .infrastructure.network_monitor import NetworkMonitor
+from .infrastructure.notifications import NotificationService
+from .window import MyYtdWindow
+
+
+class MyYtdApplication(Adw.Application):
+    def __init__(self):
+        super().__init__(
+            application_id="com.my_ytd.app",
+            flags=Gio.ApplicationFlags.HANDLES_COMMAND_LINE,
+        )
+        self.config_service = None
+        self.window = None
+        self.queue_store = None
+        self.history_store = None
+        self.clipboard_monitor = None
+        self.download_orchestrator = None
+        self.notification_service = None
+        self.disk_monitor = None
+        self.network_monitor = None
+        self._start_hidden = False
+        self._activated = False
+        self._pending_settings = False
+        self._pending_urls = False
+        self._held = False
+        # Кнопки уведомления «ссылка из буфера»: target = "<choice>|<item_id>".
+        choose = Gio.SimpleAction.new("choose", GLib.VariantType.new("s"))
+        choose.connect("activate", self._on_choose_action)
+        self.add_action(choose)
+
+    def _on_choose_action(self, _action, parameter) -> None:
+        decoded = decode_action_target(parameter.get_string())
+        if decoded is None or self.queue_store is None:
+            return
+        choice, item_id = decoded
+        apply_choice(self.queue_store, item_id, choice)
+
+    def do_activate(self):
+        if self.config_service is None:
+            self.config_service = ConfigService()
+        if self.queue_store is None:
+            self.queue_store = QueueStore()
+        if self.history_store is None:
+            self.history_store = HistoryStore()
+        if self.disk_monitor is None:
+            self.disk_monitor = DiskMonitor(self.config_service)
+        if self.network_monitor is None:
+            self.network_monitor = NetworkMonitor(
+                config_service=self.config_service,
+            )
+            self.network_monitor.start()
+        if self.download_orchestrator is None:
+            self.download_orchestrator = DownloadOrchestrator(
+                self.config_service,
+                self.queue_store,
+                disk_monitor=self.disk_monitor,
+                network_monitor=self.network_monitor,
+                history_store=self.history_store,
+            )
+        if self.notification_service is None:
+            self.notification_service = NotificationService(
+                self, self.config_service, self.queue_store
+            )
+        if self.clipboard_monitor is None:
+            self.clipboard_monitor = ClipboardMonitor(
+                self.queue_store, self.config_service
+            )
+            self.clipboard_monitor.start()
+        if self.window is not None and self.window.get_surface() is None:
+            self.window = None
+        if not self._held:
+            self.hold()
+            self._held = True
+        need_window = (
+            self._pending_settings or self._pending_urls or not self._start_hidden
+        )
+        if self.window is None and need_window:
+            self.window = MyYtdWindow(
+                application=self,
+                config_service=self.config_service,
+                queue_store=self.queue_store,
+                history_store=self.history_store,
+            )
+            self.window.connect("destroy", self._on_window_destroyed)
+        if self._pending_settings and self.window is not None:
+            self.window.show_settings()
+            self._pending_settings = False
+        self._pending_urls = False
+        if self.window is not None:
+            self.window.present()
+        self._activated = True
+
+    def _on_window_destroyed(self, _window):
+        if self.window is not None:
+            self.window.shutdown()
+        self.window = None
+
+    def do_command_line(self, command_line):
+        args = command_line.get_arguments()[1:]
+        hidden, settings, urls = parse_cli_args(args)
+        self._start_hidden = resolve_start_hidden(
+            activated=self._activated,
+            hidden=hidden,
+            was_hidden=self._start_hidden,
+        )
+        if settings:
+            self._pending_settings = True
+        if urls:
+            self._pending_urls = True
+        self.activate()
+        if self.queue_store is not None:
+            for url in urls:
+                found = match_url(url)
+                source_id = found[1] if found is not None else "youtube"
+                if (
+                    self.config_service is not None
+                    and not self.config_service.source_enabled(source_id)
+                ):
+                    continue
+                self.queue_store.add(url, source=source_id)
+        return 0
+
+    def do_shutdown(self):
+        if self.clipboard_monitor is not None:
+            self.clipboard_monitor.stop()
+            self.clipboard_monitor = None
+        if self.notification_service is not None:
+            self.notification_service.shutdown()
+            self.notification_service = None
+        if self.download_orchestrator is not None:
+            self.download_orchestrator.shutdown()
+            self.download_orchestrator = None
+        if self.network_monitor is not None:
+            self.network_monitor.shutdown()
+            self.network_monitor = None
+        if self.disk_monitor is not None:
+            self.disk_monitor = None
+        Adw.Application.do_shutdown(self)
+
+
+def main():
+    logging.basicConfig(level=logging.INFO, format="%(name)s: %(message)s")
+    app = MyYtdApplication()
+    return app.run(sys.argv)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

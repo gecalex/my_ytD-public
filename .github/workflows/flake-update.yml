@@ -1,0 +1,86 @@
+name: Update flake.lock
+
+on:
+  schedule:
+    - cron: '23 10 * * 1'
+  workflow_dispatch:
+
+concurrency:
+  group: flake-update
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  update:
+    name: Update flake.lock, test and open PR
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      GDK_BACKEND: x11
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Install Nix
+        uses: cachix/install-nix-action@f0447bf06aa65bf41cbcb8dc59be1676534b620c # v32.1.1
+        with:
+          extra_nix_config: |
+            experimental-features = nix-command flakes
+
+      - name: Update flake.lock
+        id: update
+        run: |
+          nix flake update
+          if git diff --quiet -- flake.lock; then
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+            echo "flake.lock не изменился — PR не нужен"
+          else
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+            git diff --stat -- flake.lock
+          fi
+
+      - name: Prepare runtime dir
+        if: steps.update.outputs.changed == 'true'
+        run: mkdir -p /tmp/xdg && chmod 700 /tmp/xdg
+
+      - name: Tests (headless Xvfb)
+        if: steps.update.outputs.changed == 'true'
+        env:
+          XDG_RUNTIME_DIR: /tmp/xdg
+        run: nix develop --command xvfb-run -a python3 -m pytest tests/ -q
+
+      - name: Build package
+        if: steps.update.outputs.changed == 'true'
+        run: nix build .#default --no-link
+
+      - name: Open or update pull request
+        if: steps.update.outputs.changed == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          branch="deps/flake-lock"
+          run_url="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout -B "$branch"
+          git add flake.lock
+          git commit -m "chore(deps): update flake.lock"
+          git push --force origin "$branch"
+          body="$(cat <<EOF
+          Автоматическое обновление \`flake.lock\` (\`nix flake update\`).
+
+          Проверки выполнены в [run](${run_url}): pytest под Xvfb и \`nix build .#default\` — успешно.
+
+          Мержить можно после зелёного run; если GitHub запустит CI на этом PR — дождись и его зелёного. После мержа обычный CI отработает на \`main\`.
+          EOF
+          )"
+          pr="$(gh pr list --head "$branch" --state open --json number --jq '.[0].number // empty')"
+          if [ -n "$pr" ]; then
+            gh pr edit "$pr" --body "$body"
+            echo "Обновлён PR #$pr"
+          else
+            gh pr create --base main --head "$branch" --title "chore(deps): update flake.lock" --body "$body"
+          fi

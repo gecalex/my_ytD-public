@@ -1,0 +1,10 @@
+[Unit]
+Description=my_ytD live smoke (YouTube/Rutube/VK probes + yt-dlp --simulate)
+Documentation=https://github.com/gecalex/my_ytD
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+WorkingDirectory=%h/My_Projects/my_ytD
+ExecStart=/run/current-system/sw/bin/nix develop --command bash scripts/live-smoke.sh

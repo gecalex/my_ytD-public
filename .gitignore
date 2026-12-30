@@ -1,0 +1,8 @@
+# Python
+__pycache__/
+*.pyc
+.pytest_cache/
+result
+
+# Local Nix dev-shell cache (XDG_CACHE_HOME inside the workspace)
+.nix-cache/

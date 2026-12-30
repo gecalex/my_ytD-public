@@ -1,0 +1,15 @@
+target-version = "py313"
+line-length = 88
+
+extend-exclude = [
+  ".nix-cache",
+  "docs",
+]
+
+[lint]
+# PyGObject требует gi.require_version() до импорта gi.repository — E402 про это.
+select = ["E4", "E7", "E9", "F", "I"]
+ignore = ["E402"]
+
+[lint.isort]
+known-first-party = ["my_ytd"]

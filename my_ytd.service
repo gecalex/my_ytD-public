@@ -1,0 +1,23 @@
+[Unit]
+Description=my_ytD — YouTube/Rutube/VK Video Download Manager
+# GUI-приложение: запускаем только внутри графической сессии,
+# а не при старте любой user-сессии.
+After=graphical-session.target
+PartOf=graphical-session.target
+
+[Service]
+Type=simple
+# Путь по умолчанию после `nix profile install .#my_ytd`.
+# Для нестандартного профиля переопределите в drop-in:
+#   systemctl --user edit my_ytd.service
+#   [Service]
+#   ExecStart=
+#   ExecStart=/path/to/custom/bin/my_ytd
+ExecStart=%h/.nix-profile/bin/my_ytd --hidden
+# Прокси не задаётся здесь: приложение не зависит от конкретного VPN-клиента.
+# Маршрут выбирает система (VPN уровня IP работает без прокси). Прокси, если
+# нужен, задаётся в настройках приложения ([network].proxy конфига).
+Restart=no
+
+[Install]
+WantedBy=graphical-session.target
