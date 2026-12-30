@@ -6,9 +6,9 @@ import json
 import os
 from typing import Any
 
-from .config_io import CONFIG_DIR
+from . import platform_paths
 
-HISTORY_PATH = os.path.join(CONFIG_DIR, "history.json")
+HISTORY_PATH = platform_paths.history_path()
 
 
 def load_history(path: str | None = None) -> list[dict[str, Any]]:

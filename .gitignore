@@ -1,8 +1,14 @@
 # Python
 __pycache__/
 *.pyc
+*.egg-info/
 .pytest_cache/
+.ruff_cache/
+.venv/
+build/
+dist/
 result
 
 # Local Nix dev-shell cache (XDG_CACHE_HOME inside the workspace)
 .nix-cache/
+

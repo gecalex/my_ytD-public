@@ -120,3 +120,104 @@ def test_open_folder_spawn_failure_is_logged_not_raised(tmp_path, monkeypatch):
 
 def test_malformed_custom_command_is_logged_not_raised(tmp_path):
     assert folder_opener.open_folder(str(tmp_path), 'kitty "unclosed') is False
+
+
+def test_auto_windows_uses_explorer(monkeypatch):
+    monkeypatch.setattr(folder_opener.shutil, "which", _which({}))
+
+    argv = folder_opener.build_open_folder_argv("/data/videos", platform="win32")
+
+    assert argv == ["explorer", "/data/videos"]
+
+
+def test_auto_windows_finds_explorer_in_path(monkeypatch):
+    monkeypatch.setattr(
+        folder_opener.shutil,
+        "which",
+        _which({"explorer": "C:/Windows/explorer.exe"}),
+    )
+
+    argv = folder_opener.build_open_folder_argv("/data/videos", platform="win32")
+
+    assert argv == ["C:/Windows/explorer.exe", "/data/videos"]
+
+
+def test_auto_macos_uses_open(monkeypatch):
+    monkeypatch.setattr(folder_opener.shutil, "which", _which({}))
+
+    argv = folder_opener.build_open_folder_argv("/data/videos", platform="darwin")
+
+    assert argv == ["open", "/data/videos"]
+
+
+def test_auto_macos_finds_open_in_path(monkeypatch):
+    monkeypatch.setattr(
+        folder_opener.shutil, "which", _which({"open": "/usr/bin/open"})
+    )
+
+    argv = folder_opener.build_open_folder_argv("/data/videos", platform="darwin")
+
+    assert argv == ["/usr/bin/open", "/data/videos"]
+
+
+def test_custom_command_wins_on_windows():
+    argv = folder_opener.build_open_folder_argv(
+        "/data/videos", "explorer /select,{path}", platform="win32"
+    )
+
+    assert argv == ["explorer", "/select,/data/videos"]
+
+
+def test_open_folder_windows_does_not_pass_posix_only_session_flag(
+    tmp_path, monkeypatch
+):
+    monkeypatch.setattr(folder_opener.shutil, "which", _which({}))
+    created = []
+
+    class _FakeProcess:
+        def wait(self):
+            return 0
+
+    def fake_popen(argv, **kwargs):
+        created.append((argv, kwargs))
+        return _FakeProcess()
+
+    monkeypatch.setattr(folder_opener.subprocess, "Popen", fake_popen)
+
+    assert folder_opener.open_folder(str(tmp_path), platform="win32") is True
+    argv, kwargs = created[0]
+    assert argv == ["explorer", str(tmp_path)]
+    assert "start_new_session" not in kwargs
+    assert kwargs["stdout"] is folder_opener.subprocess.DEVNULL
+
+
+def test_open_folder_macos_spawns_detached_open(tmp_path, monkeypatch):
+    monkeypatch.setattr(folder_opener.shutil, "which", _which({}))
+    created = []
+
+    class _FakeProcess:
+        def wait(self):
+            return 0
+
+    monkeypatch.setattr(
+        folder_opener.subprocess,
+        "Popen",
+        lambda argv, **kwargs: created.append((argv, kwargs)) or _FakeProcess(),
+    )
+
+    assert folder_opener.open_folder(str(tmp_path), platform="darwin") is True
+    argv, kwargs = created[0]
+    assert argv == ["open", str(tmp_path)]
+    assert kwargs["start_new_session"] is True
+
+
+def test_linux_auto_prefers_kitty_yazi_even_with_explorer_present(monkeypatch):
+    monkeypatch.setattr(
+        folder_opener.shutil,
+        "which",
+        _which({"yazi": "/usr/bin/yazi", "kitty": "/usr/bin/kitty", "explorer": "x"}),
+    )
+
+    argv = folder_opener.build_open_folder_argv("/data/videos", platform="linux")
+
+    assert argv == ["/usr/bin/kitty", "--directory", "/data/videos", "/usr/bin/yazi"]

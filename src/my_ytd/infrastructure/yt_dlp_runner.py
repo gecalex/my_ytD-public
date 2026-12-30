@@ -7,6 +7,7 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 import threading
 import time
 from collections import deque
@@ -24,18 +25,35 @@ from ..application.sources import (
     source_by_id,
     source_for_url,
 )
+from . import platform as platform_module
 
 gi.require_version("GLib", "2.0")
 
 log = logging.getLogger(__name__)
 
 
-# yt-dlp shipped with Nix closure; fallback to PATH if running outside flake.
-YTDLP_EXECUTABLES = [
-    "yt-dlp",
-    os.path.expanduser("~/.nix-profile/bin/yt-dlp"),
-    "/run/current-system/sw/bin/yt-dlp",
-]
+# Порядок поиска yt-dlp: рядом с текущим интерпретатором (venv/pipx и
+# Nix-замыкание), затем PATH, затем императивные Nix-профили. Так бинарь
+# находится и без активированного venv, когда my_ytd запущен по полному пути.
+def _yt_dlp_candidates() -> list[str]:
+    exe_name = (
+        "yt-dlp.exe"
+        if platform_module.current_os() == platform_module.WINDOWS
+        else "yt-dlp"
+    )
+    candidates = []
+    python_dir = os.path.dirname(sys.executable)
+    if python_dir:
+        candidates.append(os.path.join(python_dir, exe_name))
+    candidates += [
+        "yt-dlp",
+        os.path.expanduser("~/.nix-profile/bin/yt-dlp"),
+        "/run/current-system/sw/bin/yt-dlp",
+    ]
+    return candidates
+
+
+YTDLP_EXECUTABLES = _yt_dlp_candidates()
 
 
 def _find_yt_dlp() -> str:

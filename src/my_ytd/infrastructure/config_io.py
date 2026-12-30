@@ -3,9 +3,11 @@ import tomllib
 
 import tomli_w
 
+from . import platform_paths
+
 DEFAULT_CONFIG = {
     "general": {
-        "download_path": "~/Downloads/my_ytD/",
+        "download_path": platform_paths.DEFAULT_DOWNLOAD_PATH,
         "max_parallel": 3,
         # Пусто — авто: yazi в новом окне kitty, иначе xdg-open.
         # Пример: "kitty --directory {path} yazi".
@@ -59,7 +61,7 @@ DEFAULT_CONFIG = {
     },
 }
 
-CONFIG_DIR = os.path.expanduser("~/.config/my_ytd")
+CONFIG_DIR = platform_paths.config_dir()
 CONFIG_PATH = os.path.join(CONFIG_DIR, "config.toml")
 
 

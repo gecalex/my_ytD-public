@@ -7,13 +7,15 @@ PartOf=graphical-session.target
 
 [Service]
 Type=simple
-# Путь по умолчанию после `nix profile install .#my_ytd`.
-# Для нестандартного профиля переопределите в drop-in:
+# Шаблон: путь к бинарю подставляет scripts/install-systemd-unit.sh
+# (MY_YTD_BIN, my_ytd из PATH или ~/.local/bin/my_ytd). Home Manager-модуль
+# (nix/home-manager.nix) задаёт ExecStart сам, из пакета flake.
+# Для нестандартного расположения путь можно переопределить в drop-in:
 #   systemctl --user edit my_ytd.service
 #   [Service]
 #   ExecStart=
 #   ExecStart=/path/to/custom/bin/my_ytd
-ExecStart=%h/.nix-profile/bin/my_ytd --hidden
+ExecStart=@MY_YTD_BIN@ --hidden
 # Прокси не задаётся здесь: приложение не зависит от конкретного VPN-клиента.
 # Маршрут выбирает система (VPN уровня IP работает без прокси). Прокси, если
 # нужен, задаётся в настройках приложения ([network].proxy конфига).

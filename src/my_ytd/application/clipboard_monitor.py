@@ -1,8 +1,10 @@
 import logging
+import subprocess
 from typing import Optional
 
 from gi.repository import Gio, GLib
 
+from ..infrastructure.platform import ClipboardBackend
 from .models import Status
 from .queue_store import QueueStore
 from .sources import YOUTUBE, match_url
@@ -14,6 +16,14 @@ logger = logging.getLogger(__name__)
 # respawn it, otherwise the monitor goes permanently deaf with no visible error.
 RESTART_DELAY_SECONDS = 2
 MAX_RESTART_DELAY_SECONDS = 30
+
+# X11 (xclip/xsel), macOS (pbpaste) и Windows (PowerShell) читаются опросом:
+# отдельного watch-режима у этих утилит нет. Интервал — компромисс между
+# отзывчивостью и лишними запусками процесса.
+POLL_INTERVAL_MS = 500
+POLL_TIMEOUT_SECONDS = 2
+
+_DEFAULT_BACKEND = object()
 
 
 def extract_source_url(text: str) -> Optional[tuple[str, str]]:
@@ -27,16 +37,45 @@ def extract_youtube_url(text: str) -> Optional[str]:
 
 
 class ClipboardMonitor:
-    def __init__(self, queue_store: QueueStore, config_service=None):
+    def __init__(
+        self,
+        queue_store: QueueStore,
+        config_service=None,
+        backend: ClipboardBackend | None = _DEFAULT_BACKEND,
+    ):
         self._queue_store = queue_store
         self._config_service = config_service
+        # Без явного backend'а — прежний Wayland-поток wl-paste (так монитор
+        # создают старые тесты и код до выбора backend'а в main).
+        if backend is _DEFAULT_BACKEND:
+            backend = ClipboardBackend("wayland")
+        self._backend = backend
         self._process: Optional[Gio.Subprocess] = None
         self._stdout: Optional[Gio.InputStream] = None
         self._cancellable: Optional[Gio.Cancellable] = None
         self._restart_source = 0
         self._restart_delay = RESTART_DELAY_SECONDS
+        self._poll_source = 0
+        self._poll_primed = False
+        self._last_poll_text: Optional[str] = None
 
     def start(self) -> None:
+        backend = self._backend
+        if backend is None:
+            logger.warning(
+                "Мониторинг буфера обмена недоступен: нет ни Wayland (wl-paste), "
+                "ни X11 (xclip/xsel)"
+            )
+            return
+        if backend.kind == "wayland":
+            self._start_wayland()
+            return
+        if backend.kind == "poll":
+            self._start_polling()
+            return
+        logger.warning("Неизвестный backend буфера обмена: %r", backend.kind)
+
+    def _start_wayland(self) -> None:
         if self._process is not None:
             return
 
@@ -68,6 +107,65 @@ class ClipboardMonitor:
             cancellable=self._cancellable,
             callback=self._on_line_read,
         )
+
+    def _start_polling(self) -> None:
+        if self._poll_source:
+            return
+        self._poll_primed = False
+        self._last_poll_text = None
+        # Первый опрос — по таймеру, а не в start(): запуск приложения не
+        # должен ждать внешнюю утилиту.
+        self._poll_source = GLib.timeout_add(POLL_INTERVAL_MS, self._poll)
+
+    def _poll(self) -> bool:
+        """Один такт опроса буфера (xclip/xsel/pbpaste/PowerShell)."""
+        backend = self._backend
+        if backend is None or backend.kind != "poll":
+            return GLib.SOURCE_REMOVE
+        text = self._read_clipboard(backend.command)
+        if text is not None:
+            if not self._poll_primed:
+                # Первое чтение — снимок текущего буфера: ссылка, скопированная
+                # до запуска приложения, не должна скачаться сама.
+                self._poll_primed = True
+                self._last_poll_text = text
+            elif text != self._last_poll_text:
+                self._last_poll_text = text
+                for line in text.splitlines():
+                    self._handle_clipboard_text(line)
+        return True
+
+    @staticmethod
+    def _read_clipboard(command: tuple[str, ...]) -> Optional[str]:
+        try:
+            completed = subprocess.run(
+                list(command),
+                capture_output=True,
+                timeout=POLL_TIMEOUT_SECONDS,
+                check=False,
+            )
+        except (OSError, subprocess.SubprocessError) as exc:
+            logger.debug("Буфер обмена: ошибка чтения %s: %s", command[0], exc)
+            return None
+        if completed.returncode != 0:
+            # Пустой буфер (xclip возвращает 1) — штатный случай, не ошибка.
+            logger.debug(
+                "Буфер обмена: %s завершился с кодом %s",
+                command[0],
+                completed.returncode,
+            )
+            return None
+        return completed.stdout.decode("utf-8", errors="replace")
+
+    def _handle_clipboard_text(self, text: str) -> None:
+        found = extract_source_url(text)
+        if found is None:
+            return
+        url, source_id = found
+        if self._source_enabled(source_id):
+            self._on_url_found(url, source_id)
+        else:
+            logger.debug("Ignoring %s URL: source is disabled", source_id)
 
     def _on_line_read(
         self,
@@ -104,13 +202,7 @@ class ClipboardMonitor:
         # A line got through, so the helper is healthy: reset the backoff.
         self._restart_delay = RESTART_DELAY_SECONDS
 
-        found = extract_source_url(line)
-        if found is not None:
-            url, source_id = found
-            if self._source_enabled(source_id):
-                self._on_url_found(url, source_id)
-            else:
-                logger.debug("Ignoring %s URL: source is disabled", source_id)
+        self._handle_clipboard_text(line)
 
         self._read_line()
 
@@ -158,6 +250,12 @@ class ClipboardMonitor:
         if self._restart_source:
             GLib.source_remove(self._restart_source)
             self._restart_source = 0
+
+        if self._poll_source:
+            GLib.source_remove(self._poll_source)
+            self._poll_source = 0
+        self._poll_primed = False
+        self._last_poll_text = None
 
         if self._cancellable is not None:
             self._cancellable.cancel()

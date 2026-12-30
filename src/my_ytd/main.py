@@ -25,7 +25,10 @@ from .application.sources import match_url
 from .infrastructure.disk_monitor import DiskMonitor
 from .infrastructure.network_monitor import NetworkMonitor
 from .infrastructure.notifications import NotificationService
+from .infrastructure.platform import select_clipboard_backend
 from .window import MyYtdWindow
+
+logger = logging.getLogger(__name__)
 
 
 class MyYtdApplication(Adw.Application):
@@ -88,9 +91,16 @@ class MyYtdApplication(Adw.Application):
             )
         if self.clipboard_monitor is None:
             self.clipboard_monitor = ClipboardMonitor(
-                self.queue_store, self.config_service
+                self.queue_store,
+                self.config_service,
+                backend=select_clipboard_backend(),
             )
-            self.clipboard_monitor.start()
+            try:
+                self.clipboard_monitor.start()
+            except RuntimeError as exc:
+                # Помощник мог исчезнуть между выбором backend'а и запуском;
+                # приложение продолжает работать без мониторинга буфера.
+                logger.warning("Clipboard monitor failed to start: %s", exc)
         if self.window is not None and self.window.get_surface() is None:
             self.window = None
         if not self._held:

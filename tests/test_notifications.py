@@ -5,8 +5,15 @@ import pytest
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
 
+import gi
+
+gi.require_version("Gio", "2.0")
+
+from gi.repository import Gio
+
 from my_ytd.application.models import DownloadType, Status
 from my_ytd.application.queue_store import QueueStore
+from my_ytd.infrastructure import notifications as notifications_module
 from my_ytd.infrastructure.notifications import NotificationService
 
 
@@ -253,3 +260,81 @@ def test_retry_after_failure_notifies_start_and_finish_again(store, app):
     assert any(nid == f"my_ytd-done-{item.id}" for nid, _title, _body in after)
 
     service.shutdown()
+
+
+class _FailingApplication(FakeApplication):
+    def send_notification(self, notification_id: str, notification) -> None:
+        raise RuntimeError("notification backend exploded")
+
+
+def test_send_failure_is_logged_not_raised(store, caplog):
+    app = _FailingApplication()
+    service = make_service(app, store)
+
+    with caplog.at_level("WARNING"):
+        item = store.add("https://www.youtube.com/watch?v=boom", title="Boom")
+        store.update(item.id, status=Status.DOWNLOADING)
+
+    assert "failed to send notification" in caplog.text
+    assert app.notifications == []
+    service.shutdown()
+
+
+def test_non_linux_platform_skips_sending(store, app, caplog, monkeypatch):
+    monkeypatch.setattr(
+        notifications_module.platform_module,
+        "notifications_supported",
+        lambda platform=None: False,
+    )
+    monkeypatch.setattr(
+        notifications_module.platform_module,
+        "current_os",
+        lambda platform=None: "win32",
+    )
+    service = make_service(app, store)
+
+    with caplog.at_level("DEBUG"):
+        store.add("https://www.youtube.com/watch?v=win", title="Windows")
+
+    assert app.notifications == []
+    assert "notifications are not supported" in caplog.text
+    service.shutdown()
+
+
+class _RealGioApplication(Gio.Application):
+    def __init__(self):
+        super().__init__(application_id="com.my_ytd.test_bus")
+        self.notifications: list[str] = []
+
+    def send_notification(self, notification_id: str, notification) -> None:
+        self.notifications.append(notification_id)
+
+
+def test_gio_app_without_session_bus_skips_delivery(
+    store, caplog, tmp_path, monkeypatch
+):
+    monkeypatch.delenv("DBUS_SESSION_BUS_ADDRESS", raising=False)
+    monkeypatch.setenv("XDG_RUNTIME_DIR", str(tmp_path))
+    app = _RealGioApplication()
+    service = make_service(app, store)
+
+    with caplog.at_level("DEBUG"):
+        store.add("https://www.youtube.com/watch?v=busless", title="Busless")
+
+    assert app.notifications == []
+    assert "no D-Bus session bus" in caplog.text
+
+    (tmp_path / "bus").write_text("")
+    item = store.add("https://www.youtube.com/watch?v=hasbus", title="Has Bus")
+    assert f"my_ytd-detect-{item.id}" in app.notifications
+    assert notifications_module.session_bus_available() is True
+    service.shutdown()
+
+
+def test_session_bus_available_prefers_env(monkeypatch):
+    monkeypatch.setenv("DBUS_SESSION_BUS_ADDRESS", "unix:path=/tmp/nonexistent")
+    assert notifications_module.session_bus_available() is True
+
+    monkeypatch.delenv("DBUS_SESSION_BUS_ADDRESS", raising=False)
+    monkeypatch.setenv("XDG_RUNTIME_DIR", "/tmp/definitely-missing-dir")
+    assert notifications_module.session_bus_available() is False

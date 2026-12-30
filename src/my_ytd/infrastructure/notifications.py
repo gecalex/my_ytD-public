@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import logging
+import os
 from typing import Optional
 
 import gi
@@ -15,6 +17,9 @@ from ..application.choice import (
     encode_action_target,
 )
 from ..application.models import DownloadItem, Status
+from . import platform as platform_module
+
+logger = logging.getLogger(__name__)
 
 # Действие приложения, которое обрабатывает кнопки уведомления выбора.
 CHOICE_ACTION = "app.choose"
@@ -22,6 +27,14 @@ CHOICE_ACTION = "app.choose"
 
 _MAX_REASON_LENGTH = 200
 _URL_SNIP_LENGTH = 60
+
+
+def session_bus_available() -> bool:
+    """Есть ли сессионная шина D-Bus: через неё на Linux идут уведомления."""
+    if os.environ.get("DBUS_SESSION_BUS_ADDRESS"):
+        return True
+    runtime = os.environ.get("XDG_RUNTIME_DIR")
+    return bool(runtime) and os.path.exists(os.path.join(runtime, "bus"))
 
 
 class NotificationService:
@@ -82,6 +95,20 @@ class NotificationService:
     ) -> None:
         if self._app is None:
             return
+        if not platform_module.notifications_supported():
+            logger.debug(
+                "notifications are not supported on %s; skipping %s",
+                platform_module.current_os(),
+                notification_id,
+            )
+            return
+        if isinstance(self._app, Gio.Application) and not session_bus_available():
+            # Gio.Notification идёт через D-Bus org.freedesktop.Notifications;
+            # без сессионной шины отправлять некуда — пишем в журнал и живём дальше.
+            logger.debug(
+                "no D-Bus session bus; skipping notification %s", notification_id
+            )
+            return
         notification = Gio.Notification.new(title)
         notification.set_body(body)
         for label, target in buttons:
@@ -95,10 +122,10 @@ class NotificationService:
         notification.my_ytd_body = body
         try:
             self._app.send_notification(notification_id, notification)
-        except Exception:
+        except Exception as exc:
             # Notification delivery failures must not break the main loop or
             # download orchestration. Log and continue.
-            pass
+            logger.warning("failed to send notification %r: %s", notification_id, exc)
 
     @staticmethod
     def _display_title(item: DownloadItem) -> str:

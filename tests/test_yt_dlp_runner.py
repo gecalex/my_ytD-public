@@ -15,6 +15,7 @@ gi.require_version("GLib", "2.0")
 
 
 from my_ytd.application.models import DownloadItem, DownloadType
+from my_ytd.infrastructure import yt_dlp_runner as yt_dlp_runner_module
 from my_ytd.infrastructure.yt_dlp_runner import RunResult, YtDlpRunner
 
 
@@ -1099,3 +1100,60 @@ def test_run_once_error_message_without_bot_wall_is_tail(item, monkeypatch):
     assert "HTTP Error 403" in result.error_message
     assert "more context line" in result.error_message
     assert "VPN" not in result.error_message
+
+
+def test_yt_dlp_candidates_search_next_to_python_first(monkeypatch, tmp_path):
+    monkeypatch.setattr(
+        yt_dlp_runner_module.sys, "executable", str(tmp_path / "bin" / "python")
+    )
+    monkeypatch.setattr(
+        yt_dlp_runner_module.platform_module,
+        "current_os",
+        lambda platform=None: "linux",
+    )
+
+    candidates = yt_dlp_runner_module._yt_dlp_candidates()
+
+    assert candidates[0] == str(tmp_path / "bin" / "yt-dlp")
+    assert "yt-dlp" in candidates
+    assert candidates[-1] == "/run/current-system/sw/bin/yt-dlp"
+
+
+def test_yt_dlp_candidates_use_exe_suffix_on_windows(monkeypatch, tmp_path):
+    monkeypatch.setattr(
+        yt_dlp_runner_module.sys, "executable", str(tmp_path / "python.exe")
+    )
+    monkeypatch.setattr(
+        yt_dlp_runner_module.platform_module,
+        "current_os",
+        lambda platform=None: "windows",
+    )
+
+    assert yt_dlp_runner_module._yt_dlp_candidates()[0] == str(tmp_path / "yt-dlp.exe")
+
+
+def test_find_yt_dlp_resolves_venv_sibling_when_path_lookup_fails(
+    monkeypatch, tmp_path
+):
+    exe = tmp_path / "yt-dlp"
+    exe.write_text("#!/bin/sh\n")
+    exe.chmod(0o755)
+    monkeypatch.setattr(
+        yt_dlp_runner_module.sys, "executable", str(tmp_path / "python")
+    )
+    monkeypatch.setattr(yt_dlp_runner_module, "YTDLP_EXECUTABLES", [str(exe), "yt-dlp"])
+    monkeypatch.setattr(
+        yt_dlp_runner_module.shutil,
+        "which",
+        lambda name: name if os.path.exists(name) else None,
+    )
+
+    assert yt_dlp_runner_module._find_yt_dlp() == str(exe)
+
+
+def test_find_yt_dlp_raises_when_nothing_found(monkeypatch):
+    monkeypatch.setattr(yt_dlp_runner_module, "YTDLP_EXECUTABLES", ["yt-dlp"])
+    monkeypatch.setattr(yt_dlp_runner_module.shutil, "which", lambda name: None)
+
+    with pytest.raises(RuntimeError, match="yt-dlp executable not found"):
+        yt_dlp_runner_module._find_yt_dlp()

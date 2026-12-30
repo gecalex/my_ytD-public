@@ -4,6 +4,29 @@
 
 ## Установка
 
+Сейчас поддерживается Linux.
+
+### Ubuntu / Debian, Fedora, Arch (без Nix)
+
+Нужны Python 3.11+, системные GTK 4.10+ и libadwaita 1.4+, `ffmpeg`, а также
+`wl-clipboard` (Wayland) или `xclip`/`xsel` (X11). PyGObject и GTK ставятся из
+дистрибутива, сам пакет — в venv с `--system-site-packages`:
+
+```bash
+git clone https://github.com/gecalex/my_ytD-public.git
+cd my_ytD-public
+
+python3 -m venv --system-site-packages .venv
+.venv/bin/pip install -e .
+.venv/bin/my_ytd
+```
+
+Команды установки зависимостей для Ubuntu 24.04+/Debian 13+, Fedora и Arch,
+pipx, автозапуск (systemd user unit или XDG autostart), тесты и разбор проблем —
+в [docs/INSTALL-LINUX.md](docs/INSTALL-LINUX.md).
+
+### Nix / NixOS
+
 ```bash
 nix profile install .#default
 ```
@@ -26,7 +49,7 @@ user-сервис `my_ytd.service` (`my_ytd --hidden`, привязан к `grap
 
 ```nix
 {
-  inputs.my_ytD.url = "path:/home/alex/My_Projects/my_ytD";
+  inputs.my_ytD.url = "github:gecalex/my_ytD-public";
   inputs.my_ytD.inputs.nixpkgs.follows = "nixpkgs";
 
   # в home-профиле
@@ -63,7 +86,7 @@ user-сервис `my_ytd.service` (`my_ytd --hidden`, привязан к `grap
 
 ## Использование
 
-- **Буфер обмена** — скопируй ссылку YouTube, Rutube или VK Видео. По умолчанию приложение не качает сразу, а спрашивает: уведомление с кнопками «Скачать», «Только аудио», «Пропустить», а в окне очереди — секция «Ожидают выбора» с теми же кнопками. Формат аудио берётся из настроек `[audio]`. Пока ссылка не решена, повторная копия не создаёт дубликат; уже скачанную ссылку можно скачать снова как аудио — оно сохраняется отдельным файлом с суффиксом ` [audio]` и не затирает видео.
+- **Буфер обмена** — скопируй ссылку YouTube, Rutube или VK Видео. В Wayland приложение слушает `wl-paste --watch`, в X11 опрашивает `xclip`/`xsel`. По умолчанию приложение не качает сразу, а спрашивает: уведомление с кнопками «Скачать», «Только аудио», «Пропустить», а в окне очереди — секция «Ожидают выбора» с теми же кнопками. Формат аудио берётся из настроек `[audio]`. Пока ссылка не решена, повторная копия не создаёт дубликат; уже скачанную ссылку можно скачать снова как аудио — оно сохраняется отдельным файлом с суффиксом ` [audio]` и не затирает видео.
 - **Качать сразу** — переключатель в «Настройках» (`[clipboard].auto_download = true`): ссылки из буфера уходят в очередь без вопроса, как раньше.
 - Кнопки в уведомлении работают только у демона уведомлений с поддержкой действий; если их нет, тот же выбор доступен в окне.
 - **CLI:**
@@ -78,26 +101,23 @@ user-сервис `my_ytd.service` (`my_ytd --hidden`, привязан к `grap
 - **Аудио-режим на Rutube** тянет видео и извлекает дорожку: отдельных аудиопотоков Rutube не отдаёт, так что это трафик, а не мгновенный mp3. Чтобы не качать 1080p/1440p ради mp3, берётся лучший поток не выше 360p (`bestaudio/best[height<=360]/worst`). Файлы аудио-режима получают суффикс ` [audio]` перед расширением (`Ролик [audio].mp3`), поэтому уже скачанное видео с тем же названием остаётся на месте; в UI и уведомлениях суффикс не показывается.
 - **Аудио-режим на VK** качает только аудиопоток (`bestaudio/best`): VK отдаёт отдельные дорожки m4a/opus, видео целиком не скачивается.
 
-## Автозапуск через systemd (user unit)
+## Автозапуск (systemd user unit или XDG autostart)
 
-Репо содержит готовый unit `my_ytd.service`, рассчитанный на `nix profile install` (путь `%h/.nix-profile/bin/my_ytd`). Unit не задаёт прокси: маршрут выбирает система (VPN), прокси при необходимости настраивается в приложении (`[network].proxy`).
+Юнит запускает `my_ytd --hidden` и привязан к `graphical-session.target` — только внутри графической сессии. Прокси в юните не задаётся: маршрут выбирает система (VPN), а прокси приложения настраивается в `[network].proxy`.
 
-Раньше здесь был `socks5://127.0.0.1:2080` (sing-box) — он выключен с 11.11.2026, и загрузки уходили в закрытый порт. Схема именно `http://`, а не `socks5h://`.
-
-Прокси в юните не задаётся: маршрут выбирает приложение (`[network].proxy`). Фактический unit (в системе его ставит Home Manager-модуль; репо-файл — для императивной установки) проверяется так:
+### systemd user unit
 
 ```bash
-systemctl --user cat my_ytd.service
+scripts/install-systemd-unit.sh
 ```
 
-```bash
-cp my_ytd.service ~/.config/systemd/user/
-systemctl --user daemon-reload
-systemctl --user enable --now my_ytd.service
-```
+Скрипт находит бинарь (`MY_YTD_BIN` → `PATH` → `~/.local/bin/my_ytd`),
+подставляет путь в `my_ytd.service` (путь внутри `$HOME` — через `%h`) и
+включает юнит. Другой путь: `MY_YTD_BIN=/path/to/my_ytd scripts/install-systemd-unit.sh`;
+проверить скрипт без systemd: `MY_YTD_SYSTEMCTL=true`.
 
-- Unit привязан к `graphical-session.target` — запускается только внутри графической сессии.
-- Если установлено в нестандартный профиль, переопределите путь через drop-in:
+- Фактический юнит: `systemctl --user cat my_ytd.service`; статус: `systemctl --user status my_ytd.service`.
+- Если приложение лежит в нестандартном месте, путь можно переопределить через drop-in:
   ```bash
   systemctl --user edit my_ytd.service
   ```
@@ -106,13 +126,25 @@ systemctl --user enable --now my_ytd.service
   ExecStart=
   ExecStart=/path/to/custom/bin/my_ytd
   ```
-- Прокси в юните не задаётся: нужный адрес укажи в настройках приложения (`[network].proxy`); `Environment=` в unit не нужен.
+- На NixOS с Home Manager юнит задаёт модуль `programs.my_ytd` (`ExecStart` из пакета flake) — запускать скрипт не нужно.
+
+### XDG autostart (без systemd)
+
+```bash
+scripts/install-xdg-autostart.sh
+```
+
+Ставит пункт меню (`~/.local/share/applications/my_ytd.desktop`), автозапуск
+`my_ytd --hidden` (`~/.config/autostart/my_ytd.desktop`) и иконку
+`~/.local/share/icons/hicolor/scalable/apps/my_ytd.svg`. Бинарь ищется так же.
+Выключить автозапуск: удалить `~/.config/autostart/my_ytd.desktop`. Не включай
+systemd-юнит и XDG-автозапуск одновременно — скрипты предупреждают о дубле.
 
 ## Релизы
 
-- Версия пакета — `version` в [flake.nix](flake.nix); история изменений — [CHANGELOG.md](CHANGELOG.md).
+- Версия пакета — `version` в [flake.nix](flake.nix) и [pyproject.toml](pyproject.toml); история изменений — [CHANGELOG.md](CHANGELOG.md).
 - Тег `vX.Y.Z` ставится на зелёный `main`. Workflow [.github/workflows/release.yml](.github/workflows/release.yml) сверяет тег с версией, гоняет pytest под Xvfb и `nix build`, затем публикует GitHub Release с заметками из CHANGELOG.
-- Текущий релиз: [v0.5.3](https://github.com/gecalex/my_ytD-public/releases/tag/v0.5.3).
+- Текущий релиз: [v0.6.0](https://github.com/gecalex/my_ytD-public/releases/tag/v0.6.0).
 
 ## Живой smoke и обновление зависимостей
 
@@ -140,14 +172,26 @@ journalctl --user -u my_ytd-smoke.service -n 20 --no-pager
 
 ## Разработка
 
+### Nix
+
 ```bash
 nix develop
 WAYLAND_DISPLAY=wayland-1 XDG_RUNTIME_DIR=/run/user/1000 \
   nix develop -c python3 -m pytest tests/ -q
 ```
 
-- UI-тесты (`tests/test_queue_ui.py`, `tests/test_config_sources.py`) инстанцируют GTK-виджеты и **без дисплея падают SIGSEGV** — поэтому прогон идёт с `WAYLAND_DISPLAY`/`XDG_RUNTIME_DIR` из живой сессии.
-- Без живой сессии (Xvfb, так гоняет CI): `nix develop -c xvfb-run -a python3 -m pytest tests/ -q` — 30.12.2026: 369 passed.
-- CI — [`.github/workflows/ci.yml`](.github/workflows/ci.yml): на push/PR в `main` (кроме `docs/**` и `**/*.md`) линтеры (ruff + shellcheck), pytest под Xvfb, проверка flake-выходов (`nix flake check --no-build`, eval `homeModules.default`) и сборка `packages.default` + `packages.live-smoke`.
+### Без Nix (venv)
+
+```bash
+python3 -m venv --system-site-packages .venv
+.venv/bin/pip install -e '.[dev]'
+.venv/bin/python -m pytest tests/ -q                 # в живой Wayland-сессии
+xvfb-run -a .venv/bin/python -m pytest tests/ -q     # без дисплея, как в CI
+```
+
+- UI-тесты (`tests/test_queue_ui.py`, `tests/test_config_sources.py`) инстанцируют GTK-виджеты и **без дисплея падают SIGSEGV** — поэтому прогон идёт с `WAYLAND_DISPLAY`/`XDG_RUNTIME_DIR` из живой сессии или под Xvfb.
+- Без живой сессии (Xvfb, так гоняет CI): `nix develop -c xvfb-run -a python3 -m pytest tests/ -q` — 30.12.2026: 438 passed.
+- CI — [`.github/workflows/ci.yml`](.github/workflows/ci.yml): на push/PR в `main` (кроме docs и markdown):
+  - Nix-job: линтеры (ruff + shellcheck), pytest под Xvfb, проверка flake-выходов (`nix flake check --no-build`, eval `homeModules.default`) и сборка `packages.default` + `packages.live-smoke`;
+  - `linux-no-nix`: Ubuntu 24.04 (системные GTK4/libadwaita/PyGObject, venv с `--system-site-packages`, `pip install -e '.[dev]'`), pytest под Xvfb и smoke-запуск `my_ytd --hidden` под Xvfb; при возможности — другие версии Python (см. матрицу в workflow).
 - Линтеры (входят в devShell, в CI идут до тестов): `nix develop -c ruff check src tests`, `nix develop -c ruff format --check src tests`, `nix develop -c shellcheck scripts/*.sh`; правила ruff — в `ruff.toml`.
-- Если `nix develop` не может писать в `~/.cache/nix`, задай `XDG_CACHE_HOME=$PWD/.nix-cache` (каталог в `.gitignore`).

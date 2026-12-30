@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=my_ytD
+Comment=YouTube, Rutube и VK Видео: очередь загрузок из буфера обмена
+Exec=@MY_YTD_BIN@
+Icon=my_ytd
+Terminal=false
+Categories=AudioVideo;Video;Network;
+StartupNotify=false
+StartupWMClass=com.my_ytd.app

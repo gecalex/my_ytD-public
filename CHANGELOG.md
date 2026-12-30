@@ -1,8 +1,47 @@
 # Changelog
 
 Формат основан на [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/),
-версии — [SemVer](https://semver.org/lang/ru/). Версия пакета задаётся в `flake.nix`
-и должна совпадать с тегом `vX.Y.Z`.
+версии — [SemVer](https://semver.org/lang/ru/). Версия пакета задаётся в `flake.nix`,
+`pyproject.toml` и `src/my_ytd/__init__.py` и должна совпадать с тегом `vX.Y.Z`.
+
+## [0.6.0] - 2026-12-30
+
+### Добавлено
+
+- Установка вне NixOS (Linux): `pyproject.toml` с console-скриптом `my_ytd`
+  (Python ≥ 3.11) и зависимостями `tomli-w` и `yt-dlp`; PyGObject, GTK4 и
+  libadwaita берутся из системных пакетов дистрибутива. Инструкции для
+  Ubuntu 24.04+/Debian 13+, Fedora и Arch — в
+  [docs/INSTALL-LINUX.md](docs/INSTALL-LINUX.md).
+- Буфер обмена в X11: если Wayland недоступен, приложение опрашивает `xclip`
+  или `xsel`; при отсутствии обоих запуск не падает, а пишет предупреждение.
+- Автозапуск без Nix: `scripts/install-systemd-unit.sh` подставляет путь к
+  бинарю (`MY_YTD_BIN` → `PATH` → `~/.local/bin/my_ytd`, путь внутри `$HOME`
+  пишется через `%h`) в шаблон `my_ytd.service`; новый
+  `scripts/install-xdg-autostart.sh` ставит пункт меню,
+  `~/.config/autostart/my_ytd.desktop` и иконку.
+- Абстракция платформы (`infrastructure/platform.py`, `platform_paths.py`):
+  выбор способа работы с буфером, пути конфига, истории и загрузок по ОС
+  (Linux — XDG, как раньше; заготовки для `%APPDATA%` и `~/Library`),
+  открытие папки (`explorer` в Windows, `open` в macOS) и уведомления
+  (без D-Bus-шины или демона просто не отправляются).
+- Поиск `yt-dlp`: рядом с интерпретатором venv, затем `PATH` и пути
+  Nix-профиля.
+- CI: job `linux-no-nix` — Ubuntu 24.04 (Python 3.12) и Debian 13 (Python 3.13)
+  с системными GTK4/libadwaita/PyGObject, `pip install -e '.[dev]'`, тестами
+  под Xvfb и smoke-запуском `my_ytd --hidden`; core-тесты платформенного слоя
+  на Python 3.11 (Debian 12). Nix-job сохранён.
+
+### Изменено
+
+- `my_ytd.service` стал шаблоном с `ExecStart=@MY_YTD_BIN@ --hidden`: путь
+  подставляет `scripts/install-systemd-unit.sh`. Home Manager-модуль и NixOS
+  по-прежнему задают `ExecStart` из пакета flake — их поведение не изменилось.
+- В NixOS/Wayland поведение прежнее: буфер — `wl-paste --watch`, папка — `yazi`
+  в `kitty` или `xdg-open`, уведомления — через D-Bus, конфиг —
+  `~/.config/my_ytd`.
+- README: раздел «Установка вне NixOS», ссылки на публичный репозиторий,
+  актуальное число тестов; `ruff.toml` — `target-version = "py311"`.
 
 ## [0.5.3] - 2026-12-23
 
