@@ -2,6 +2,8 @@ import os
 import sys
 from types import SimpleNamespace
 
+import pytest
+
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
 
 from my_ytd.infrastructure import config_io, history_io, platform_paths
@@ -35,6 +37,10 @@ def test_linux_config_dir_is_xdg_like_before(monkeypatch):
     )
 
 
+@pytest.mark.skipif(
+    sys.platform == "win32",
+    reason="XDG-пути — POSIX-семантика: ntpath.isabs('/tmp/...') в Python 3.13+ = False",
+)
 def test_linux_honors_absolute_xdg_config_home(monkeypatch):
     monkeypatch.setenv("HOME", "/home/tester")
     monkeypatch.setenv("XDG_CONFIG_HOME", "/tmp/xdg-config")

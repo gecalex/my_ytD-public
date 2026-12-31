@@ -4,15 +4,19 @@ my_ytD собирается и на Windows 10/11 (x64): GTK4, libadwaita и PyG
 берутся из MSYS2, сам пакет ставится из репозитория в venv с
 `--system-site-packages`.
 
-> **Что проверено, а что нет.** На реальной Windows в этом репозитории
-> автоматически проверяется только не-GUI часть (job `windows-non-ui` в CI):
-> платформенный слой без GTK — пути `%APPDATA%`, выбор способа чтения буфера,
-> уведомления через Gio-заглушку, один экземпляр (мьютекс и inbox), автозапуск
-> через PowerShell (запись в тестовый ключ HKCU), открытие папки `explorer`,
-> CLI и упаковка. **Сборка и запуск GUI под MSYS2, живые Win32-вызовы буфера и
-> мьютекса, тосты через Windows-бэкенд GLib и автозапуск в настоящем ключе
-> `Run` на реальной Windows пока не проверялись** — шаги ниже составлены по
-> документации MSYS2 и GTK; первый запуск может потребовать донастройки PATH.
+> **Что проверено, а что нет.** В CI на Windows есть два job'а: `windows-non-ui`
+> (не-GUI часть на системном Python — пути `%APPDATA%`, выбор способа чтения
+> буфера, уведомления через Gio-заглушку, один экземпляр, автозапуск через
+> PowerShell в тестовый ключ HKCU, открытие папки `explorer`, CLI, упаковка) и
+> `windows-msys2` (реальный Python и GTK4/PyGObject из MSYS2 UCRT64: импорт
+> Gtk 4.0/Adw 1, те же не-UI тесты + windows-only интеграционные
+> `test_windows_integration.py` с реальным Win32-буфером, именованным мьютексом
+> и `%APPDATA%`; отдельный discovery-шаг для GTK-тестов и smoke `my_ytd --hidden`
+> без блокировки job'а). **Прогон обоих job'ов на GitHub ещё не состоялся
+> (раннеры в очереди); сборка и запуск GUI под MSYS2, тосты через
+> Windows-бэкенд GLib и автозапуск в настоящем ключе `Run` на реальной Windows
+> по-прежнему не проверялись** — шаги ниже составлены по документации MSYS2 и
+> GTK; первый запуск может потребовать донастройки PATH.
 
 ## 1. MSYS2
 
@@ -53,18 +57,23 @@ git clone https://github.com/gecalex/my_ytD-public.git
 cd my_ytD-public
 
 python -m venv --system-site-packages .venv
-.venv/Scripts/python.exe -m pip install -e .
+.venv/bin/python.exe -m pip install -e .
 ```
 
 `--system-site-packages` обязателен: PyGObject, GTK4 и libadwaita берутся из
 MSYS2, а не собираются pip'ом (готовых колёс PyGObject для Windows нет).
+
+В venv, созданном MSYS2 UCRT64 (Python 3.14), скрипты лежат в `.venv/bin/` —
+как в POSIX-раскладке, а не в `.venv/Scripts/` (так бывает с python.org и
+`windows-latest`). Если у тебя другая версия Python и каталога `bin` нет,
+ищи `Scripts`.
 
 ## 4. Запуск
 
 Из терминала MSYS2 UCRT64:
 
 ```bash
-.venv/Scripts/my_ytd.exe
+.venv/bin/my_ytd.exe
 ```
 
 Чтобы запускать приложение из меню «Пуск», ярлыка или автозапуска (не из
@@ -77,7 +86,7 @@ $env:Path = "C:\msys64\ucrt64\bin;" + $env:Path
 C:\msys64\ucrt64\bin\python.exe --version
 ```
 
-Путь к `my_ytd.exe` — `<папка проекта>\.venv\Scripts\my_ytd.exe`; его же
+Путь к `my_ytd.exe` — `<папка проекта>\.venv\bin\my_ytd.exe`; его же
 принимает автозапуск (`-BinaryPath`) и `MY_YTD_BIN`.
 
 Если `gi` не находится, запускай именно из **MSYS2 UCRT64**, а не из обычной
@@ -118,7 +127,7 @@ powershell -ExecutionPolicy Bypass -File scripts\install-windows-autostart.ps1
 powershell -ExecutionPolicy Bypass -File scripts\install-windows-autostart.ps1 -DryRun
 
 # указать путь явно
-powershell -ExecutionPolicy Bypass -File scripts\install-windows-autostart.ps1 -BinaryPath "C:\msys64\home\me\my_ytD-public\.venv\Scripts\my_ytd.exe"
+powershell -ExecutionPolicy Bypass -File scripts\install-windows-autostart.ps1 -BinaryPath "C:\msys64\home\me\my_ytD-public\.venv\bin\my_ytd.exe"
 
 # выключить автозапуск
 powershell -ExecutionPolicy Bypass -File scripts\install-windows-autostart.ps1 -Remove
@@ -136,24 +145,31 @@ Windows после добавления PATH.
 
 ```bash
 python -m venv .venv
-.venv/Scripts/pip.exe install -e ".[dev]"
-.venv/Scripts/python.exe -m pytest -q \
+.venv/bin/pip.exe install -e ".[dev]"
+.venv/bin/python.exe -m pytest -q \
   tests/test_platform.py tests/test_packaging.py tests/test_folder_opener.py \
   tests/test_single_instance.py tests/test_cli.py tests/test_gtk_env.py \
-  tests/test_sources.py tests/test_windows_autostart.py
+  tests/test_sources.py tests/test_windows_autostart.py \
+  tests/test_windows_integration.py
 ```
 
-Это не-GUI набор (его же гоняет CI-job `windows-non-ui` на `windows-latest`):
-платформенный слой, пути, открытие папки, один экземпляр, автозапуск,
-CLI и упаковка. Тесты с GTK-виджетами и Gio-приложением требуют установленных
-GTK4/libadwaita/PyGObject и дисплея — на Windows они не входят в CI.
+Это не-GUI набор (его же гоняет CI-job `windows-non-ui` на `windows-latest`,
+а в `windows-msys2` — вместе с GTK4 из MSYS2 UCRT64): платформенный слой, пути,
+открытие папки, один экземпляр, автозапуск, CLI, упаковка и windows-only
+интеграционные `test_windows_integration.py` (реальный Win32-буфер, мьютекс,
+`%APPDATA%`; на Linux они пропускаются). Job `windows-msys2` дополнительно
+проверяет импорт Gtk 4.0/Adw 1, а в отдельном discovery-шаге
+(`continue-on-error`) запускает GTK-тесты `test_instance_inbox`/
+`test_clipboard_polling` и smoke `my_ytd --hidden`. Тесты с GTK-виджетами и
+Gio-приложением требуют установленных GTK4/libadwaita/PyGObject и дисплея —
+в обязательную часть CI на Windows они не входят.
 
 ## Обновление и удаление
 
 ```bash
 cd my_ytD-public
 git pull
-.venv/Scripts/python.exe -m pip install -e .
+.venv/bin/python.exe -m pip install -e .
 ```
 
 Автозапуск выключается `-Remove`; удалить приложение — удалить папку проекта

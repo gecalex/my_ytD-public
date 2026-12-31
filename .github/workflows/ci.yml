@@ -73,7 +73,7 @@ jobs:
             gir1.2-gtk-4.0 gir1.2-adw-1 \
             libgl1-mesa-dri libegl1 \
             wl-clipboard xclip ffmpeg \
-            xvfb dbus curl
+            xvfb xauth dbus curl
 
       - name: Prepare runtime dir
         run: mkdir -p /tmp/xdg && chmod 700 /tmp/xdg
@@ -124,7 +124,7 @@ jobs:
             gir1.2-gtk-4.0 gir1.2-adw-1 \
             libgl1-mesa-dri libegl1 \
             wl-clipboard xclip ffmpeg \
-            xvfb dbus curl ca-certificates
+            xvfb xauth dbus curl ca-certificates
 
       - name: Prepare runtime dir
         run: mkdir -p /tmp/xdg && chmod 700 /tmp/xdg
@@ -227,3 +227,89 @@ jobs:
             tests/test_gtk_env.py `
             tests/test_sources.py `
             tests/test_windows_autostart.py
+
+  windows-msys2:
+    name: windows-msys2 (MSYS2 UCRT64, GTK4 + tests)
+    runs-on: windows-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: msys2 {0}
+    steps:
+      - name: Disable CRLF conversion (shell scripts)
+        shell: pwsh
+        run: git config --global core.autocrlf input
+
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Setup MSYS2 UCRT64 (python, GTK4, libadwaita, PyGObject, ffmpeg)
+        uses: msys2/setup-msys2@44f5200f40cc9c28b5d3fdc83540783f92d61f5e # v2.35.0
+        with:
+          msystem: UCRT64
+          update: true
+          install: >-
+            mingw-w64-ucrt-x86_64-python
+            mingw-w64-ucrt-x86_64-python-pip
+            mingw-w64-ucrt-x86_64-python-gobject
+            mingw-w64-ucrt-x86_64-gtk4
+            mingw-w64-ucrt-x86_64-libadwaita
+            mingw-w64-ucrt-x86_64-ffmpeg
+            mingw-w64-ucrt-x86_64-ca-certificates
+
+      - name: Toolchain check (python, pip, MSYS2 packages)
+        run: |
+          python --version
+          pip --version
+          pacman -Q | grep -E '^mingw-w64-ucrt-x86_64-(python|python-pip|python-gobject|gtk4|libadwaita|ffmpeg|ca-certificates) '
+
+      - name: GTK import check (Gtk 4.0 + Adw 1)
+        run: |
+          python -c "import gi; gi.require_version('Gtk','4.0'); gi.require_version('Adw','1'); from gi.repository import Gtk, Adw; print('GTK', Gtk.get_major_version(), Gtk.get_minor_version(), 'Adw', Adw.get_major_version(), Adw.get_minor_version())"
+
+      - name: Install package (venv --system-site-packages, pip install -e .)
+        run: |
+          python -m venv --system-site-packages .venv
+          if [ -x .venv/Scripts/python.exe ]; then VENV_PY=".venv/Scripts/python.exe"
+          elif [ -x .venv/bin/python.exe ]; then VENV_PY=".venv/bin/python.exe"
+          elif [ -x .venv/bin/python ]; then VENV_PY=".venv/bin/python"
+          else
+            echo "::error::venv python not found"
+            find .venv -maxdepth 3 2>/dev/null | head -40
+            exit 1
+          fi
+          VENV_BIN="$(dirname "$VENV_PY")"
+          echo "VENV_PY=${VENV_PY}" >> "$GITHUB_ENV"
+          echo "VENV_BIN=${VENV_BIN}" >> "$GITHUB_ENV"
+          echo "venv python: ${VENV_PY}"
+          "$VENV_PY" -m pip install --upgrade pip
+          "$VENV_PY" -m pip install -e ".[dev]"
+
+      - name: Gate tests (non-UI + windows-only integration)
+        run: |
+          "$VENV_PY" -m pytest -q \
+            tests/test_platform.py \
+            tests/test_packaging.py \
+            tests/test_folder_opener.py \
+            tests/test_single_instance.py \
+            tests/test_cli.py \
+            tests/test_gtk_env.py \
+            tests/test_sources.py \
+            tests/test_windows_autostart.py \
+            tests/test_windows_integration.py
+
+      - name: GTK tests + smoke (discovery, не гейт)
+        continue-on-error: true
+        run: |
+          set +e
+          timeout --preserve-status -k 5s 300s "$VENV_PY" -m pytest -q tests/test_instance_inbox.py tests/test_clipboard_polling.py
+          gtk_code=$?
+          echo "GTK tests exit: ${gtk_code}"
+          if [ -x "$VENV_BIN/my_ytd.exe" ]; then SMOKE_BIN="$VENV_BIN/my_ytd.exe"; else SMOKE_BIN="$VENV_BIN/my_ytd"; fi
+          timeout --preserve-status -k 5s 20s "$SMOKE_BIN" --hidden
+          smoke_code=$?
+          echo "smoke exit: ${smoke_code}"
+          if [ "${gtk_code}" -ne 0 ] || [ "${smoke_code}" -ne 0 ]; then
+            echo "::warning::discovery: GTK tests exit ${gtk_code}, smoke exit ${smoke_code}"
+            exit 1
+          fi

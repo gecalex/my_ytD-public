@@ -231,11 +231,12 @@ xvfb-run -a .venv/bin/python -m pytest tests/ -q     # без дисплея, к
 ```
 
 - UI-тесты (`tests/test_queue_ui.py`, `tests/test_config_sources.py`) инстанцируют GTK-виджеты и **без дисплея падают SIGSEGV** — поэтому прогон идёт с `WAYLAND_DISPLAY`/`XDG_RUNTIME_DIR` из живой сессии или под Xvfb.
-- Без живой сессии (Xvfb, так гоняет CI): `nix develop -c xvfb-run -a python3 -m pytest tests/ -q` — 30.12.2026: 493 теста (487 passed, 6 skipped: тесты автозапуска Windows требуют PowerShell, на `windows-latest` они выполняются).
+- Без живой сессии (Xvfb, так гоняет CI): `nix develop -c xvfb-run -a python3 -m pytest tests/ -q` — 30.12.2026: 500 тестов (487 passed, 13 skipped: 6 — тесты автозапуска Windows требуют PowerShell, 7 — windows-only интеграционные `test_windows_integration.py`; на `windows-latest` они выполняются).
 - CI — [`.github/workflows/ci.yml`](.github/workflows/ci.yml): на push/PR в `main` (кроме docs и markdown):
   - Nix-job: линтеры (ruff + shellcheck), pytest под Xvfb, проверка flake-выходов (`nix flake check --no-build`, eval `homeModules.default`) и сборка `packages.default` + `packages.live-smoke`;
   - `linux-no-nix`: Ubuntu 24.04 (системные GTK4/libadwaita/PyGObject, venv с `--system-site-packages`, `pip install -e '.[dev]'`), pytest под Xvfb и smoke-запуск `my_ytd --hidden` под Xvfb; при возможности — другие версии Python (см. матрицу в workflow);
-  - `windows-non-ui`: `windows-latest`, системный Python, venv и `pip install -e '.[dev]'`, не-GUI тесты платформенного слоя Windows (без GTK) — буфер/пути/opener/один экземпляр/автозапуск/CLI/упаковка.
+  - `windows-non-ui`: `windows-latest`, системный Python, venv и `pip install -e '.[dev]'`, не-GUI тесты платформенного слоя Windows (без GTK) — буфер/пути/opener/один экземпляр/автозапуск/CLI/упаковка;
+  - `windows-msys2`: `windows-latest` + MSYS2 UCRT64 (`msys2/setup-msys2` v2.35.0): python/pip/python-gobject/gtk4/libadwaita/ffmpeg/ca-certificates, venv с `--system-site-packages`, `pip install -e '.[dev]'`, проверка импорта Gtk 4.0/Adw 1, не-UI тесты + windows-only интеграционные (`test_windows_integration.py`), discovery-шаг (`continue-on-error`): GTK-тесты `test_instance_inbox`/`test_clipboard_polling` и smoke `my_ytd --hidden`.
 - Линтеры (входят в devShell, в CI идут до тестов): `nix develop -c ruff check src tests`, `nix develop -c ruff format --check src tests`, `nix develop -c shellcheck scripts/*.sh`; правила ruff — в `ruff.toml`.
 
 ## Лицензия

@@ -39,6 +39,16 @@ param(
 
 $ErrorActionPreference = 'Stop'
 
+# При перенаправлении вывода PowerShell 5.1 кодирует stdout/stderr в кодировке
+# консоли (OEM): русские сообщения превращаются в '?'. Скрипт и его тесты
+# ожидают UTF-8, поэтому переключаем кодировку явно (в pwsh 7 она уже UTF-8).
+try {
+    [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+}
+catch {
+    # Без консоли (GUI-хост, некоторые оболочки) — не критично, печатаем как есть.
+}
+
 function Resolve-MyYtdBinary {
     param([string]$Hint)
 
