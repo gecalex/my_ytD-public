@@ -4,6 +4,32 @@
 версии — [SemVer](https://semver.org/lang/ru/). Версия пакета задаётся в `flake.nix`,
 `pyproject.toml` и `src/my_ytd/__init__.py` и должна совпадать с тегом `vX.Y.Z`.
 
+## [0.7.1] - 2026-12-31
+
+### Добавлено
+
+- CI-джоба `windows-msys2` (MSYS2 UCRT64, GTK4/libadwaita/PyGObject): проверка
+  импорта Gtk 4.0/Adw 1, не-UI тесты и windows-only интеграционные; GTK-тесты и
+  smoke `my_ytd --hidden` — discovery-шаг (`continue-on-error`).
+- Windows-only интеграционные тесты `tests/test_windows_integration.py` (7 тестов):
+  реальный Win32-буфер, именованный мьютекс, `%APPDATA%`-пути.
+- Лицензия MIT.
+
+### Исправлено
+
+- Автозапуск Windows: вывод PowerShell 5.1 при перенаправлении — UTF-8 (русские
+  сообщения больше не превращаются в `?`).
+- Не-UI тесты Windows: `os.path.join` для путей, чтение файлов в UTF-8, `~` в
+  opener; XDG-тест платформенного слоя пропускается на Windows.
+- CI: `xauth` для `xvfb-run` в Linux-джобах; в `windows-msys2` путь к python в venv
+  определяется по факту (`.venv/bin/` в MSYS2, `.venv/Scripts/` в остальных);
+  публикация GitHub Release идемпотентна (существующий релиз обновляет описание).
+
+### Документация
+
+- `docs/INSTALL-WINDOWS.md`: путь скриптов MSYS2-venv `.venv/bin/`, обновлён раздел
+  «что проверено, а что нет» (оба Windows-джоба CI).
+
 ## [0.7.0] - 2026-12-30
 
 ### Добавлено

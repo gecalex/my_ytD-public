@@ -185,7 +185,7 @@ powershell -ExecutionPolicy Bypass -File scripts\install-windows-autostart.ps1
 
 - Версия пакета — `version` в [flake.nix](flake.nix) и [pyproject.toml](pyproject.toml); история изменений — [CHANGELOG.md](CHANGELOG.md).
 - Тег `vX.Y.Z` ставится на зелёный `main`. Workflow [.github/workflows/release.yml](.github/workflows/release.yml) сверяет тег с версией, гоняет pytest под Xvfb и `nix build`, затем публикует GitHub Release с заметками из CHANGELOG.
-- Текущий релиз: [v0.7.0](https://github.com/gecalex/my_ytD-public/releases/tag/v0.7.0).
+- Текущий релиз: [v0.7.1](https://github.com/gecalex/my_ytD-public/releases/tag/v0.7.1).
 
 ## Живой smoke и обновление зависимостей
 
