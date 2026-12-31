@@ -298,7 +298,7 @@ jobs:
             tests/test_windows_autostart.py \
             tests/test_windows_integration.py
 
-      - name: GTK tests + smoke (discovery, не гейт)
+      - name: GTK tests + smoke (discovery, не блокирует job)
         continue-on-error: true
         run: |
           set +e

@@ -40,11 +40,13 @@ pacman -S --needed mingw-w64-ucrt-x86_64-python mingw-w64-ucrt-x86_64-python-pip
 git clone https://github.com/gecalex/my_ytD-public.git
 cd my_ytD-public
 python -m venv --system-site-packages .venv
-.venv/Scripts/python.exe -m pip install -e .
-.venv/Scripts/my_ytd.exe
+.venv/bin/python.exe -m pip install -e .
+.venv/bin/my_ytd.exe
 ```
 
-Чтобы запускать из меню и автозапуска (вне терминала MSYS2), добавь
+Из ярлыка/меню/автозапуска запускай `.venv/bin/my_ytd-gui.exe` — GUI-вариант
+без чёрного консольного окна; `my_ytd.exe` — консольный CLI. Чтобы запускать
+из меню и автозапуска (вне терминала MSYS2), добавь
 `C:\msys64\ucrt64\bin` в пользовательский `PATH`. Подробности — PATH,
 буфер обмена, уведомления, автозапуск через реестр, тесты и честный список
 «что проверено, а что нет» — в

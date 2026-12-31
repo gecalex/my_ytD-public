@@ -35,7 +35,7 @@
       {
         packages.default = pkgs.stdenv.mkDerivation {
           pname = "my_ytd";
-          version = "0.7.1";
+          version = "0.7.2";
 
           src = pkgs.lib.cleanSourceWith {
             src = ./.;

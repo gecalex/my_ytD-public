@@ -12,11 +12,13 @@ my_ytD собирается и на Windows 10/11 (x64): GTK4, libadwaita и PyG
 > Gtk 4.0/Adw 1, те же не-UI тесты + windows-only интеграционные
 > `test_windows_integration.py` с реальным Win32-буфером, именованным мьютексом
 > и `%APPDATA%`; отдельный discovery-шаг для GTK-тестов и smoke `my_ytd --hidden`
-> без блокировки job'а). **Прогон обоих job'ов на GitHub ещё не состоялся
-> (раннеры в очереди); сборка и запуск GUI под MSYS2, тосты через
-> Windows-бэкенд GLib и автозапуск в настоящем ключе `Run` на реальной Windows
-> по-прежнему не проверялись** — шаги ниже составлены по документации MSYS2 и
-> GTK; первый запуск может потребовать донастройки PATH.
+> без блокировки job'а). **Оба job'а прошли на GitHub 31.12.2026** (CI
+> `52984648724`: 6/6 джоб зелёные, у `windows-msys2` зелёные все шаги — GTK
+> import, тесты, GTK discovery/smoke). **Сборка и запуск GUI под MSYS2 на
+> настоящей Windows, тосты через Windows-бэкенд GLib и автозапуск в настоящем
+> ключе `Run` проверяются отдельно на виртуальной машине с Windows 11** — шаги
+> ниже составлены по документации MSYS2 и GTK, первый запуск может потребовать
+> донастройки PATH.
 
 ## 1. MSYS2
 
@@ -76,6 +78,11 @@ MSYS2, а не собираются pip'ом (готовых колёс PyGObjec
 .venv/bin/my_ytd.exe
 ```
 
+Для запуска из меню «Пуск», ярлыка или автозапуска используй GUI-вариант
+`.venv/bin/my_ytd-gui.exe`: setuptools делает его через pythonw, поэтому
+чёрного консольного окна нет. `my_ytd.exe` — консольный CLI (`--help`,
+`<url>`, `--hidden`, `--settings`), он остаётся для терминала и скриптов.
+
 Чтобы запускать приложение из меню «Пуск», ярлыка или автозапуска (не из
 терминала MSYS2), добавь в **пользовательский** `PATH` каталог
 `C:\msys64\ucrt64\bin` — оттуда загружаются DLL GTK/PyGObject. Проверить без
@@ -86,8 +93,9 @@ $env:Path = "C:\msys64\ucrt64\bin;" + $env:Path
 C:\msys64\ucrt64\bin\python.exe --version
 ```
 
-Путь к `my_ytd.exe` — `<папка проекта>\.venv\bin\my_ytd.exe`; его же
-принимает автозапуск (`-BinaryPath`) и `MY_YTD_BIN`.
+Пути к бинарям — `<папка проекта>\.venv\bin\my_ytd-gui.exe` (запуск без
+консоли) и `<папка проекта>\.venv\bin\my_ytd.exe` (CLI); их же принимает
+автозапуск (`-BinaryPath`) и `MY_YTD_BIN`.
 
 Если `gi` не находится, запускай именно из **MSYS2 UCRT64**, а не из обычной
 PowerShell/CMD: пакеты `mingw-w64-ucrt-x86_64-*` видны только среде UCRT64.
@@ -103,6 +111,7 @@ PowerShell/CMD: пакеты `mingw-w64-ucrt-x86_64-*` видны только �
 | Загрузки | по умолчанию `%USERPROFILE%\Downloads\my_ytD\` (как и на Linux — `~/Downloads/my_ytD/`) |
 | Один экземпляр | именованный мьютекс `Local\my_ytD-single-instance`; второй запуск с `my_ytd.exe <url>` / `--settings` передаёт аргументы работающему экземпляру через `%APPDATA%\my_ytd\ipc` и выходит |
 | CLI | `my_ytd.exe <url>`, `--hidden`, `--settings` — как на Linux |
+| Запуск без консоли | `my_ytd-gui.exe` (pythonw, `[project.gui-scripts]`) — для ярлыка, меню «Пуск» и автозапуска: чёрного консольного окна нет |
 | Автозапуск | реестр `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` (см. ниже) |
 
 Если ни Win32 API, ни PowerShell недоступны, монитор буфера не запускается —
@@ -117,17 +126,20 @@ powershell -ExecutionPolicy Bypass -File scripts\install-windows-autostart.ps1
 ```
 
 Скрипт прописывает значение `my_ytD`
-`"<путь к my_ytd.exe>" --hidden` в
+`"<путь к my_ytd-gui.exe>" --hidden` в
 `HKCU:\Software\Microsoft\Windows\CurrentVersion\Run` — права администратора
-не нужны. Путь к бинарю ищется так: `MY_YTD_BIN` / `-BinaryPath` → `my_ytd`
-в `PATH` → `%USERPROFILE%\.local\bin\my_ytd.exe`.
+не нужны. Путь к бинарю ищется так: `MY_YTD_BIN` / `-BinaryPath` →
+`my_ytd-gui` в `PATH` → `my_ytd` в `PATH` →
+`%USERPROFILE%\.local\bin\my_ytd-gui.exe` → `%USERPROFILE%\.local\bin\my_ytd.exe`.
+Если передан консольный `my_ytd.exe`, а рядом (в `.venv\bin`) есть
+`my_ytd-gui.exe`, скрипт берёт GUI-близнеца — автозапуск без чёрного окна.
 
 ```powershell
 # посмотреть, что будет сделано, ничего не меняя
 powershell -ExecutionPolicy Bypass -File scripts\install-windows-autostart.ps1 -DryRun
 
 # указать путь явно
-powershell -ExecutionPolicy Bypass -File scripts\install-windows-autostart.ps1 -BinaryPath "C:\msys64\home\me\my_ytD-public\.venv\bin\my_ytd.exe"
+powershell -ExecutionPolicy Bypass -File scripts\install-windows-autostart.ps1 -BinaryPath "C:\msys64\home\me\my_ytD-public\.venv\bin\my_ytd-gui.exe"
 
 # выключить автозапуск
 powershell -ExecutionPolicy Bypass -File scripts\install-windows-autostart.ps1 -Remove
@@ -139,7 +151,7 @@ Windows после добавления PATH.
 
 Другой способ — ярлык в папке автозагрузки
 `%APPDATA%\Microsoft\Windows\Start Menu\Programs\Startup` со ссылкой на
-`my_ytd.exe --hidden`; скрипт выше делает то же самое через реестр.
+`my_ytd-gui.exe --hidden`; скрипт выше делает то же самое через реестр.
 
 ## Тесты на Windows
 

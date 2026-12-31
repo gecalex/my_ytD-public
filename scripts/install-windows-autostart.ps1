@@ -3,13 +3,18 @@
     Автозапуск my_ytD в Windows через реестр (HKCU Run).
 
 .DESCRIPTION
-    Прописывает "my_ytd.exe --hidden" в HKCU:\Software\Microsoft\Windows\CurrentVersion\Run,
+    Прописывает "<путь> --hidden" в HKCU:\Software\Microsoft\Windows\CurrentVersion\Run,
     чтобы приложение стартовало свёрнутым вместе с сессией пользователя.
     Права администратора не нужны: используется только ветка текущего пользователя.
 
+    Для автозапуска предпочитается GUI-экземпляр my_ytd-gui.exe (pythonw, без
+    чёрного консольного окна); если передан консольный my_ytd.exe, а рядом есть
+    my_ytd-gui.exe — берётся он. Консольный my_ytd.exe остаётся для CLI.
+
 .PARAMETER BinaryPath
-    Путь к my_ytd.exe. По умолчанию берётся MY_YTD_BIN, затем my_ytd из PATH,
-    затем %USERPROFILE%\.local\bin\my_ytd.exe.
+    Путь к my_ytd-gui.exe или my_ytd.exe. По умолчанию берётся MY_YTD_BIN, затем
+    my_ytd-gui из PATH, затем my_ytd из PATH, затем
+    %USERPROFILE%\.local\bin\my_ytd-gui.exe (и .exe-вариант my_ytd.exe).
 
 .PARAMETER RegistryKey
     Ключ реестра для значения. По умолчанию HKCU:\Software\Microsoft\Windows\CurrentVersion\Run.
@@ -56,17 +61,31 @@ function Resolve-MyYtdBinary {
         if (-not (Test-Path -LiteralPath $Hint -PathType Leaf)) {
             throw "MY_YTD_BIN/BinaryPath не найден: $Hint"
         }
-        return (Resolve-Path -LiteralPath $Hint).Path
+        $resolved = (Resolve-Path -LiteralPath $Hint).Path
+        # Консольный my_ytd.exe при автозапуске мигает чёрным окном. Если рядом
+        # (в том же каталоге venv) есть GUI-близнец my_ytd-gui.exe от setuptools —
+        # запускаем его, даже когда явно указан путь к консольному my_ytd.exe.
+        if ((Split-Path -Leaf $resolved) -ieq 'my_ytd.exe') {
+            $gui = Join-Path (Split-Path -Parent $resolved) 'my_ytd-gui.exe'
+            if (Test-Path -LiteralPath $gui -PathType Leaf) {
+                return $gui
+            }
+        }
+        return $resolved
     }
 
-    $command = Get-Command my_ytd -ErrorAction SilentlyContinue | Select-Object -First 1
-    if ($command) {
-        return $command.Source
+    foreach ($name in @('my_ytd-gui', 'my_ytd')) {
+        $command = Get-Command $name -ErrorAction SilentlyContinue | Select-Object -First 1
+        if ($command) {
+            return $command.Source
+        }
     }
 
-    $local = Join-Path $env:USERPROFILE '.local\bin\my_ytd.exe'
-    if (Test-Path -LiteralPath $local -PathType Leaf) {
-        return $local
+    foreach ($file in @('my_ytd-gui.exe', 'my_ytd.exe')) {
+        $local = Join-Path $env:USERPROFILE ".local\bin\$file"
+        if (Test-Path -LiteralPath $local -PathType Leaf) {
+            return $local
+        }
     }
 
     throw "my_ytd не найден: установи приложение (см. docs/INSTALL-WINDOWS.md) или задай MY_YTD_BIN/BinaryPath"

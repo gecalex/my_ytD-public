@@ -4,6 +4,25 @@
 версии — [SemVer](https://semver.org/lang/ru/). Версия пакета задаётся в `flake.nix`,
 `pyproject.toml` и `src/my_ytd/__init__.py` и должна совпадать с тегом `vX.Y.Z`.
 
+## [0.7.2] - 2027-01-01
+
+### Исправлено
+
+- Windows: запуск из ярлыка, меню «Пуск» и автозапуска больше не открывает чёрное
+  консольное окно — добавлен GUI-скрипт `my_ytd-gui` (`[project.gui-scripts]`,
+  setuptools на Windows делает `my_ytd-gui.exe` через pythonw); `my_ytd.exe`
+  остаётся консольным CLI. `scripts/install-windows-autostart.ps1` прописывает
+  GUI-вариант и сам предпочитает `my_ytd-gui.exe`, если передан консольный
+  `my_ytd.exe`; покрыто тестами `test_packaging.py`/`test_windows_autostart.py`.
+- README: Windows-раздел снова указывает правильные пути venv MSYS2 — `.venv/bin/`
+  (как в `docs/INSTALL-WINDOWS.md`), а не `.venv/Scripts/`.
+
+### Документация
+
+- `docs/INSTALL-WINDOWS.md`: раздел «Запуск» — `my_ytd-gui.exe` без консоли для
+  ярлыка/меню/автозапуска, `my_ytd.exe` для CLI; обновлён порядок поиска пути в
+  автозапуске; примеры и способ через папку автозагрузки.
+
 ## [0.7.1] - 2026-12-31
 
 ### Добавлено

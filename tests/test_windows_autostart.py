@@ -61,6 +61,7 @@ def test_script_is_utf8_with_bom_and_has_expected_defaults():
     assert "--hidden" in text
     assert "$env:MY_YTD_BIN" in text
     assert "$ValueName = 'my_ytD'" in text
+    assert "my_ytd-gui" in text
 
 
 def test_dry_run_prints_command_and_changes_nothing(tmp_path):
@@ -93,6 +94,30 @@ def test_dry_run_missing_binary_fails(tmp_path):
 
     assert result.returncode != 0
     assert "не найден" in (result.stdout + result.stderr)
+
+
+def test_dry_run_prefers_gui_twin_beside_console_exe(tmp_path):
+    console = tmp_path / "my_ytd.exe"
+    console.write_text("", encoding="utf-8")
+    gui = tmp_path / "my_ytd-gui.exe"
+    gui.write_text("", encoding="utf-8")
+
+    result = _run("-BinaryPath", str(console), "-DryRun")
+
+    assert result.returncode == 0, result.stderr
+    assert "my_ytd-gui.exe" in result.stdout
+    assert "--hidden" in result.stdout
+
+
+def test_dry_run_accepts_gui_binary_directly(tmp_path):
+    gui = tmp_path / "my_ytd-gui.exe"
+    gui.write_text("", encoding="utf-8")
+
+    result = _run("-BinaryPath", str(gui), "-DryRun")
+
+    assert result.returncode == 0, result.stderr
+    assert "my_ytd-gui.exe" in result.stdout
+    assert "--hidden" in result.stdout
 
 
 def test_remove_dry_run_does_not_need_binary():

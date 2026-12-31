@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "my-ytd"
-version = "0.7.1"
+version = "0.7.2"
 description = "GTK4 download manager for YouTube, Rutube and VK Video"
 readme = "README.md"
 license = { text = "MIT" }
@@ -21,6 +21,12 @@ dev = [
 
 [project.scripts]
 my_ytd = "my_ytd.main:main"
+
+[project.gui-scripts]
+# Windows: setuptools создаёт my_ytd-gui.exe с pythonw — запуск без чёрного
+# консольного окна (ярлык, меню «Пуск», автозапуск HKCU Run). CLI остаётся
+# за консольным my_ytd.exe (--help, <url>, --hidden).
+my_ytd-gui = "my_ytd.main:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]

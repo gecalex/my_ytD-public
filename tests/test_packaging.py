@@ -34,6 +34,13 @@ def test_project_metadata_and_console_script():
     assert project["scripts"] == {"my_ytd": "my_ytd.main:main"}
 
 
+def test_gui_script_for_windows_without_console():
+    """my_ytd-gui.exe (pythonw) — запуск из ярлыка/автозапуска без консоли."""
+    project = _pyproject()["project"]
+
+    assert project["gui-scripts"] == {"my_ytd-gui": "my_ytd.main:main"}
+
+
 def test_runtime_dependencies_do_not_include_gtk_stack():
     deps = _pyproject()["project"]["dependencies"]
     names = {re.split(r"[<>=!~ ]", dep, maxsplit=1)[0] for dep in deps}
@@ -65,6 +72,18 @@ def test_version_matches_flake_and_package_init():
 
 def test_console_script_target_exists():
     entry = _pyproject()["project"]["scripts"]["my_ytd"]
+    module, func = entry.split(":")
+    path = ROOT / "src" / Path(*module.split(".")).with_suffix(".py")
+    if not path.is_file():
+        pytest.skip("package sources are not available outside the source tree")
+
+    assert re.search(
+        rf"^def {re.escape(func)}\(", path.read_text(encoding="utf-8"), re.MULTILINE
+    )
+
+
+def test_gui_script_target_exists():
+    entry = _pyproject()["project"]["gui-scripts"]["my_ytd-gui"]
     module, func = entry.split(":")
     path = ROOT / "src" / Path(*module.split(".")).with_suffix(".py")
     if not path.is_file():
