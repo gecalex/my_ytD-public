@@ -115,7 +115,8 @@ def test_clear_clipboard_is_a_change_but_not_a_url(monkeypatch):
     ]
 
 
-def test_nonzero_exit_is_ignored_and_does_not_prime(monkeypatch):
+def test_nonzero_exit_primes_with_none_and_next_url_is_enqueued(monkeypatch):
+    """Пустой буфер на старте — снимок «нет текста»: первая ссылка не теряется."""
     fake = _FakeRun(
         [
             _completed(b"", returncode=1),
@@ -128,14 +129,15 @@ def test_nonzero_exit_is_ignored_and_does_not_prime(monkeypatch):
     monitor = _monitor()
 
     monitor._poll()  # пустой буфер: xclip вернул 1
-    assert monitor._poll_primed is False
-    monitor._poll()  # первый успешный ответ — baseline
     assert monitor._poll_primed is True
+    assert monitor._last_poll_text is None
+    monitor._poll()  # первая ссылка после пустого старта — уже новая
     for _ in range(2):
         monitor._poll()
 
     assert [item.url for item in monitor._queue_store.get_all()] == [
-        "https://youtu.be/overlay"
+        "https://youtu.be/abc123",
+        "https://youtu.be/overlay",
     ]
 
 
@@ -322,18 +324,23 @@ def test_win32_poll_reads_native_api_without_subprocess(monkeypatch):
     assert len(calls) == 3
 
 
-def test_win32_poll_empty_buffer_does_not_prime_or_enqueue(monkeypatch):
+def test_win32_poll_image_at_start_does_not_swallow_first_link(monkeypatch):
+    """VM 0.7.2: при старте в буфере скриншот (не текст) — первая ссылка терялась."""
     _patch_native_reads(
         monkeypatch,
         [None, "https://youtu.be/abc123", "https://youtu.be/abc123"],
     )
     monitor = _win32_monitor()
 
-    assert monitor._poll() is True
-    assert monitor._poll_primed is False
-    assert monitor._poll() is True
+    assert monitor._poll() is True  # картинка/пусто на старте — снимок
     assert monitor._poll_primed is True
+    assert monitor._last_poll_text is None
     assert monitor._queue_store.get_all() == []
+    assert monitor._poll() is True  # первая скопированная ссылка — новая
+    assert monitor._poll() is True  # повторная копия — дубликата нет
+    assert [item.url for item in monitor._queue_store.get_all()] == [
+        "https://youtu.be/abc123"
+    ]
 
 
 def test_win32_poll_stops_for_unknown_kind(monkeypatch):

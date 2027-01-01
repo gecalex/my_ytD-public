@@ -19,6 +19,7 @@ from my_ytd.presentation.controllers import (
     settings_controller as settings_controller_module,
 )
 from my_ytd.presentation.controllers.settings_controller import SettingsController
+from my_ytd.presentation.views import settings_view
 from my_ytd.presentation.views.settings_view import SettingsView
 
 RUTUBE_URL = "https://rutube.ru/video/d0cf835a93aa97ab43db0c1bc1d8578c/"
@@ -332,6 +333,34 @@ def test_settings_controller_saves_open_folder_command_on_activate(
 
     assert service.open_folder_command == "kitty --directory {path} yazi"
     assert controller is not None
+
+
+def test_open_folder_hint_follows_os():
+    linux_subtitle, linux_placeholder = settings_view.open_folder_command_hints("linux")
+    windows_subtitle, windows_placeholder = settings_view.open_folder_command_hints(
+        "win32"
+    )
+    macos_subtitle, macos_placeholder = settings_view.open_folder_command_hints(
+        "darwin"
+    )
+
+    assert linux_placeholder == "kitty --directory {path} yazi"
+    assert "kitty + yazi" in linux_subtitle
+    assert windows_placeholder == "explorer {path}"
+    assert "explorer" in windows_subtitle
+    assert macos_placeholder == "open {path}"
+    assert "open" in macos_subtitle
+
+
+def test_open_folder_entry_uses_os_hint(monkeypatch):
+    monkeypatch.setattr(
+        settings_view.platform_module,
+        "current_os",
+        lambda platform=None: settings_view.platform_module.WINDOWS,
+    )
+    view = SettingsView()
+
+    assert view._open_folder_command_entry.get_placeholder_text() == "explorer {path}"
 
 
 def test_settings_controller_logs_folder_chooser_errors(caplog, tmp_path, monkeypatch):

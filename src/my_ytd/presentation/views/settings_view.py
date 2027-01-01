@@ -5,8 +5,30 @@ gi.require_version("Adw", "1")
 
 from gi.repository import Adw, Gtk
 
+from ...infrastructure import platform as platform_module
+
 QUALITY_OPTIONS = ["best", "2160p", "1440p", "1080p", "720p", "480p", "360p"]
 PLAYLIST_LIMIT_OPTIONS = ["10", "25", "50", "100", "Без лимита"]
+
+# Подсказка и пример «Команды открытия папки» — по ОС: пустое поле открывает
+# папку штатным способом (explorer на Windows, yazi+kitty на Linux).
+_OPEN_FOLDER_HINTS = {
+    platform_module.WINDOWS: (
+        "Пусто — авто (explorer); {path} — папка",
+        "explorer {path}",
+    ),
+    platform_module.MACOS: ("Пусто — авто (open); {path} — папка", "open {path}"),
+    platform_module.LINUX: (
+        "Пусто — авто (kitty + yazi); {path} — папка",
+        "kitty --directory {path} yazi",
+    ),
+}
+
+
+def open_folder_command_hints(platform: str | None = None) -> tuple[str, str]:
+    """Строки подсказки и плейсхолдера для «Команды открытия папки» по ОС."""
+    kind = platform_module.current_os(platform)
+    return _OPEN_FOLDER_HINTS.get(kind, _OPEN_FOLDER_HINTS[platform_module.LINUX])
 
 
 class SettingsView(Gtk.Box):
@@ -87,12 +109,11 @@ class SettingsView(Gtk.Box):
 
         open_folder_row = Adw.ActionRow()
         open_folder_row.set_title("Команда открытия папки")
-        open_folder_row.set_subtitle("Пусто — авто (kitty + yazi); {path} — папка")
+        open_folder_subtitle, open_folder_placeholder = open_folder_command_hints()
+        open_folder_row.set_subtitle(open_folder_subtitle)
         self._open_folder_command_entry = Gtk.Entry()
         self._open_folder_command_entry.set_hexpand(True)
-        self._open_folder_command_entry.set_placeholder_text(
-            "kitty --directory {path} yazi"
-        )
+        self._open_folder_command_entry.set_placeholder_text(open_folder_placeholder)
         open_folder_row.add_suffix(self._open_folder_command_entry)
         list_box.append(open_folder_row)
 

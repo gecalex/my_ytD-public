@@ -104,6 +104,20 @@ def test_default_download_path_is_unchanged():
     assert config_io.DEFAULT_CONFIG["general"]["download_path"] == "~/Downloads/my_ytD/"
 
 
+def test_log_path_lives_in_config_dir_on_each_os():
+    assert platform_paths.log_path(
+        platform="linux", environ={"HOME": "/home/tester"}
+    ) == os.path.join("/home/tester", ".config", "my_ytd", "my_ytd.log")
+    assert platform_paths.log_path(
+        platform="win32", environ={"APPDATA": "/appdata/roaming"}
+    ) == os.path.join("/appdata/roaming", "my_ytd", "my_ytd.log")
+    assert platform_paths.log_path(
+        platform="darwin", environ={"HOME": "/Users/tester"}
+    ) == os.path.join(
+        "/Users/tester", "Library", "Application Support", "my_ytd", "my_ytd.log"
+    )
+
+
 def _which(mapping):
     return lambda name: mapping.get(name)
 

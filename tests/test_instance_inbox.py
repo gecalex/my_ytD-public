@@ -4,15 +4,24 @@ import sys
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
 
 import gi
+import pytest
 
 gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
 
+from my_ytd import __version__
 from my_ytd import main as main_module
+from my_ytd.application.cli import format_usage
 from my_ytd.infrastructure import single_instance
 from my_ytd.main import MyYtdApplication
 
 URL = "https://www.youtube.com/watch?v=dQw4w9WgXcQ"
+
+
+@pytest.fixture(autouse=True)
+def _no_real_file_logging(monkeypatch):
+    """main() в тестах не создаёт настоящий файл-лог в ~/.config."""
+    monkeypatch.setattr(main_module, "configure_logging", lambda *args, **kwargs: None)
 
 
 class _FakeApplication:
@@ -150,3 +159,68 @@ def test_main_primary_without_lock_does_not_attach_inbox(monkeypatch):
     assert main_module.main() == 0
     assert created == [app]
     assert app._inbox_source == 0
+
+
+def _forbid_app_and_instance(monkeypatch):
+    def forbidden(*args, **kwargs):
+        raise AssertionError("help/version must not reach the app or single-instance")
+
+    monkeypatch.setattr(main_module, "MyYtdApplication", forbidden)
+    monkeypatch.setattr(main_module.single_instance, "acquire_or_forward", forbidden)
+
+
+def test_main_help_prints_usage_and_exits_before_app(monkeypatch, capsys):
+    _forbid_app_and_instance(monkeypatch)
+    monkeypatch.setattr(sys, "argv", ["my_ytd", "--help"])
+
+    assert main_module.main() == 0
+
+    out = capsys.readouterr().out
+    assert out == format_usage("my_ytd")
+    assert "Использование:" in out
+    assert "--hidden" in out
+    assert "--version" in out
+
+
+def test_main_help_short_flag_works(monkeypatch, capsys):
+    _forbid_app_and_instance(monkeypatch)
+    monkeypatch.setattr(sys, "argv", ["my_ytd", "-h"])
+
+    assert main_module.main() == 0
+    assert "Использование:" in capsys.readouterr().out
+
+
+def test_main_version_prints_version_and_exits_before_app(monkeypatch, capsys):
+    _forbid_app_and_instance(monkeypatch)
+    monkeypatch.setattr(sys, "argv", ["my_ytd", "--version"])
+
+    assert main_module.main() == 0
+    assert capsys.readouterr().out.strip() == f"my_ytd {__version__}"
+
+
+def test_main_help_without_stdout_does_not_crash(monkeypatch):
+    """Windows-твин pythonw: sys.stdout is None — --help не должен падать."""
+    _forbid_app_and_instance(monkeypatch)
+    monkeypatch.setattr(sys, "argv", ["my_ytd", "--help"])
+    monkeypatch.setattr(sys, "stdout", None)
+
+    assert main_module.main() == 0
+
+
+def test_main_configures_logging_before_single_instance(monkeypatch):
+    order = []
+
+    def configure_logging():
+        order.append("logging")
+
+    def acquire(*args, **kwargs):
+        order.append("instance")
+        return ("secondary", None)
+
+    monkeypatch.setattr(main_module, "configure_logging", configure_logging)
+    monkeypatch.setattr(main_module, "current_os", lambda: main_module.WINDOWS)
+    monkeypatch.setattr(main_module.single_instance, "acquire_or_forward", acquire)
+    monkeypatch.setattr(sys, "argv", ["my_ytd", "--hidden"])
+
+    assert main_module.main() == 0
+    assert order == ["logging", "instance"]

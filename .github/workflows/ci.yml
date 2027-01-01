@@ -194,7 +194,8 @@ jobs:
             tests/test_clipboard_monitor.py \
             tests/test_sources.py \
             tests/test_queue_store.py \
-            tests/test_history.py
+            tests/test_history.py \
+            tests/test_logging_setup.py
 
   windows-non-ui:
     name: windows-non-ui (Windows, non-UI tests)
@@ -226,7 +227,8 @@ jobs:
             tests/test_cli.py `
             tests/test_gtk_env.py `
             tests/test_sources.py `
-            tests/test_windows_autostart.py
+            tests/test_windows_autostart.py `
+            tests/test_logging_setup.py
 
   windows-msys2:
     name: windows-msys2 (MSYS2 UCRT64, GTK4 + tests)

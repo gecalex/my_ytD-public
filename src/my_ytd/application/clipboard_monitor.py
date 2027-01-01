@@ -144,16 +144,18 @@ class ClipboardMonitor:
             text = self._read_win32_clipboard()
         else:
             text = self._read_clipboard(backend.command)
-        if text is not None:
-            if not self._poll_primed:
-                # Первое чтение — снимок текущего буфера: ссылка, скопированная
-                # до запуска приложения, не должна скачаться сама.
-                self._poll_primed = True
-                self._last_poll_text = text
-            elif text != self._last_poll_text:
-                self._last_poll_text = text
-                for line in text.splitlines():
-                    self._handle_clipboard_text(line)
+        if not self._poll_primed:
+            # Снимок — результат первого опроса, каким бы он ни был (в том числе
+            # None: пустой буфер или картинка). Ссылка, скопированная до запуска
+            # приложения, не должна скачаться сама, но и первая ссылка после
+            # старта не должна проглатываться как снимок: при старте с картинкой
+            # она терялась (Windows, VM-проверка 0.7.2).
+            self._poll_primed = True
+            self._last_poll_text = text
+        elif text is not None and text != self._last_poll_text:
+            self._last_poll_text = text
+            for line in text.splitlines():
+                self._handle_clipboard_text(line)
         return True
 
     @staticmethod

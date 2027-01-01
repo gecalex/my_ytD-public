@@ -4,6 +4,37 @@
 версии — [SemVer](https://semver.org/lang/ru/). Версия пакета задаётся в `flake.nix`,
 `pyproject.toml` и `src/my_ytd/__init__.py` и должна совпадать с тегом `vX.Y.Z`.
 
+## [0.7.4] - 2027-01-01
+
+Хвосты проверки на Windows 11 VM (найдены 01.01.2027).
+
+### Добавлено
+
+- `--help`/`-h` и `--version` обрабатываются до запуска GUI и до single-instance:
+  печатают справку или версию и выходят с кодом 0 (раньше `--help` уходил в
+  Gtk-приложение или в уже работающий экземпляр и висел). Справка/версия —
+  `application/cli.py` (`wants_help`, `wants_version`, `format_usage`,
+  `format_version`), вызов в `main()`.
+- Файл-лог при запуске без консоли (Windows: GUI-твин `my_ytd-gui.exe`,
+  автозапуск, `pythonw`): логгеры `my_ytd.*` пишутся в `RotatingFileHandler`
+  (512 КБ × 2, UTF-8) в каталоге конфига — `%APPDATA%\my_ytd\my_ytd.log` на
+  Windows, `~/.config/my_ytd/my_ytd.log` на Linux
+  (`infrastructure/logging_setup.py`, `platform_paths.log_path`). Консольный
+  вывод прежний; если файл недоступен — WARNING и работа без файл-лога.
+  `main()` настраивает лог до single-instance.
+
+### Исправлено
+
+- Буфер обмена: при старте приложения с не-текстом в буфере (картинка/пусто)
+  первая скопированная ссылка больше не проглатывается как «снимок»: снимок —
+  результат первого опроса (включая «нет текста»), а не первого *текстового*
+  чтения (`ClipboardMonitor._poll`). Ссылка, лежавшая в буфере до запуска,
+  по-прежнему не скачивается сама.
+- Настройки → «Команда открытия папки»: подсказка и плейсхолдер зависят от ОС —
+  `explorer {path}` на Windows, `open {path}` на macOS,
+  `kitty --directory {path} yazi` на Linux (`open_folder_command_hints` в
+  `presentation/views/settings_view.py`); раньше всегда показывался Linux-пример.
+
 ## [0.7.3] - 2027-01-01
 
 ### Исправлено

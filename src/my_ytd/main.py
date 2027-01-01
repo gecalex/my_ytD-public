@@ -1,4 +1,5 @@
 import logging
+import os
 import sys
 
 from .gtk_env import disable_gdk_portals
@@ -15,7 +16,14 @@ gi.require_version("Adw", "1")
 from gi.repository import Adw, Gio, GLib
 
 from .application.choice import apply_choice, decode_action_target
-from .application.cli import parse_cli_args, resolve_start_hidden
+from .application.cli import (
+    format_usage,
+    format_version,
+    parse_cli_args,
+    resolve_start_hidden,
+    wants_help,
+    wants_version,
+)
 from .application.clipboard_monitor import ClipboardMonitor
 from .application.config_service import ConfigService
 from .application.download_orchestrator import DownloadOrchestrator
@@ -24,6 +32,7 @@ from .application.queue_store import QueueStore
 from .application.sources import match_url
 from .infrastructure import single_instance
 from .infrastructure.disk_monitor import DiskMonitor
+from .infrastructure.logging_setup import configure_logging
 from .infrastructure.network_monitor import NetworkMonitor
 from .infrastructure.notifications import NotificationService
 from .infrastructure.platform import WINDOWS, current_os, select_clipboard_backend
@@ -204,13 +213,31 @@ class MyYtdApplication(Adw.Application):
         Adw.Application.do_shutdown(self)
 
 
+def _print_out(text: str) -> None:
+    """Напечатать в консоль; у Windows-твина pythonw sys.stdout может быть None."""
+    if sys.stdout is None:
+        return
+    sys.stdout.write(text)
+    if not text.endswith("\n"):
+        sys.stdout.write("\n")
+
+
 def main():
-    logging.basicConfig(level=logging.INFO, format="%(name)s: %(message)s")
+    args = sys.argv[1:]
+    # --help/--version — до GUI и до single-instance: иначе запуск уходил в
+    # Gtk-приложение (или в уже работающий экземпляр) и висел без справки.
+    if wants_help(args):
+        _print_out(format_usage(os.path.basename(sys.argv[0]) or "my_ytd"))
+        return 0
+    if wants_version(args):
+        _print_out(format_version())
+        return 0
+    configure_logging()
     lock = None
     if current_os() == WINDOWS:
         # На Windows GApplication не даёт single-instance (нет D-Bus):
         # первый экземпляр держит мьютекс и inbox, второй передаёт аргументы.
-        status, lock = single_instance.acquire_or_forward(sys.argv[1:])
+        status, lock = single_instance.acquire_or_forward(args)
         if status == "secondary":
             logger.info("аргументы переданы запущенному экземпляру my_ytD")
             return 0

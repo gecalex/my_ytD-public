@@ -65,6 +65,15 @@ def history_path(
     return os.path.join(config_dir(platform=platform, environ=environ), "history.json")
 
 
+def log_path(
+    *,
+    platform: str | None = None,
+    environ: Mapping[str, str] | None = None,
+) -> str:
+    """Файл-лог приложения (диагностика запуска без консоли)."""
+    return os.path.join(config_dir(platform=platform, environ=environ), "my_ytd.log")
+
+
 def default_download_path() -> str:
     """Путь загрузок по умолчанию (пока одинаковый на всех ОС)."""
     return DEFAULT_DOWNLOAD_PATH
@@ -77,4 +86,5 @@ __all__ = [
     "config_path",
     "default_download_path",
     "history_path",
+    "log_path",
 ]

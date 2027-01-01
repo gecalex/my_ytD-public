@@ -5,7 +5,15 @@ import pytest
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
 
-from my_ytd.application.cli import parse_cli_args, resolve_start_hidden
+from my_ytd import __version__
+from my_ytd.application.cli import (
+    format_usage,
+    format_version,
+    parse_cli_args,
+    resolve_start_hidden,
+    wants_help,
+    wants_version,
+)
 
 
 def test_empty_args():
@@ -105,3 +113,35 @@ def test_resolve_start_hidden_for_daemon_and_manual_launch():
     assert resolve_start_hidden(activated=True, hidden=False, was_hidden=True) is False
     # Явный --hidden в повторном запуске по-прежнему скрывает окно.
     assert resolve_start_hidden(activated=True, hidden=True, was_hidden=False) is True
+
+
+def test_help_flags_are_detected():
+    assert wants_help(["--help"]) is True
+    assert wants_help(["-h"]) is True
+    assert wants_help(["--hidden", "https://youtu.be/x", "--help"]) is True
+    assert wants_help(["--hidden", "https://youtu.be/x"]) is False
+    assert wants_help([]) is False
+
+
+def test_version_flag_is_detected():
+    assert wants_version(["--version"]) is True
+    assert wants_version(["--hidden", "--version"]) is True
+    assert wants_version(["--hidden"]) is False
+    assert wants_version([]) is False
+
+
+def test_format_usage_lists_cli_options():
+    usage = format_usage()
+
+    assert "Использование:" in usage
+    assert "my_ytd [--hidden] [--settings] [URL ...]" in usage
+    assert "--hidden" in usage and "--settings" in usage
+    assert "--help" in usage and "--version" in usage
+
+
+def test_format_usage_uses_program_name():
+    assert "my_ytd-gui [--hidden]" in format_usage("my_ytd-gui")
+
+
+def test_format_version_matches_package_version():
+    assert format_version() == f"my_ytd {__version__}"
