@@ -510,6 +510,43 @@ def test_probe_uses_curl_directly_even_with_proxy_env(monkeypatch):
     monitor.shutdown()
 
 
+def test_probe_curl_outputs_to_os_devnull(monkeypatch):
+    """Windows: /dev/null там не существует, curl-проба падала всегда.
+
+    VM-проверка 01.01.2027: проба сети через curl на Windows возвращала
+    rc!=0 (файл вывода не открывался), и каждый цикл тратился на фолбэк в
+    urllib. Вывод должен идти в os.devnull («NUL» на Windows), ответ — в UTF-8.
+    """
+    import my_ytd.infrastructure.network_monitor as nm
+
+    monkeypatch.setattr(
+        "my_ytd.infrastructure.network_monitor.NetworkMonitor._find_curl",
+        lambda self: "/fake/curl",
+    )
+    monkeypatch.setattr(nm.os, "devnull", "NUL")
+    calls = {}
+
+    class FakeResult:
+        returncode = 0
+        stdout = "204\n"
+        stderr = ""
+
+    def fake_run(args, **kwargs):
+        calls["args"] = args
+        calls["kwargs"] = kwargs
+        return FakeResult()
+
+    monkeypatch.setattr(nm.subprocess, "run", fake_run)
+
+    monitor = NetworkMonitor(probe_interval_seconds=3600)
+    assert monitor._probe() is True
+    args = calls["args"]
+    assert args[args.index("--output") + 1] == "NUL"
+    assert "/dev/null" not in args
+    assert calls["kwargs"]["encoding"] == "utf-8"
+    monitor.shutdown()
+
+
 def test_probe_curl_http_error_reported_offline(monkeypatch):
     import my_ytd.infrastructure.network_monitor as nm
 

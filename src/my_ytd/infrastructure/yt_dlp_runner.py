@@ -32,6 +32,21 @@ gi.require_version("GLib", "2.0")
 log = logging.getLogger(__name__)
 
 
+def _yt_dlp_env() -> dict[str, str]:
+    """Окружение дочернего yt-dlp с UTF-8-выводом независимо от локали.
+
+    Запуск из ярлыка/автозапуска на Windows идёт без ``PYTHONUTF8``: stdout
+    yt-dlp получает ANSI-кодировку машины (cp1252 на en-US), и кириллица из
+    названий и путей теряется. В очередь, историю и тост попадало обрезанное
+    название («DeepSeek -» вместо полного заголовка ролика VK, VM-проверка
+    01.01.2027). Дочернему процессу включаем UTF-8, а вывод читаем как UTF-8.
+    """
+    env = dict(os.environ)
+    env["PYTHONUTF8"] = "1"
+    env["PYTHONIOENCODING"] = "utf-8"
+    return env
+
+
 # Порядок поиска yt-dlp: рядом с текущим интерпретатором (venv/pipx и
 # Nix-замыкание), затем PATH, затем императивные Nix-профили. Так бинарь
 # находится и без активированного venv, когда my_ytd запущен по полному пути.
@@ -76,7 +91,9 @@ def _impersonate_targets(executable: str) -> Optional[frozenset[str]]:
             [executable, "--ignore-config", "--list-impersonate-targets"],
             capture_output=True,
             text=True,
+            encoding="utf-8",
             errors="replace",
+            env=_yt_dlp_env(),
             timeout=10,
             check=False,
             **platform_module.no_window_kwargs(),
@@ -166,6 +183,9 @@ def _yt_dlp_version(executable: str) -> Optional[str]:
             [executable, "--version"],
             capture_output=True,
             text=True,
+            encoding="utf-8",
+            errors="replace",
+            env=_yt_dlp_env(),
             timeout=5,
             check=False,
             **platform_module.no_window_kwargs(),
@@ -691,6 +711,9 @@ class YtDlpRunner:
                 stdout=subprocess.PIPE,
                 stderr=subprocess.STDOUT,
                 text=True,
+                encoding="utf-8",
+                errors="replace",
+                env=_yt_dlp_env(),
                 bufsize=1,
                 universal_newlines=True,
                 **platform_module.no_window_kwargs(),

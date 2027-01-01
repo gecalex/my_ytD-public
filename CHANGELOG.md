@@ -4,6 +4,52 @@
 версии — [SemVer](https://semver.org/lang/ru/). Версия пакета задаётся в `flake.nix`,
 `pyproject.toml` и `src/my_ytd/__init__.py` и должна совпадать с тегом `vX.Y.Z`.
 
+## [0.7.6] - 2027-01-02
+
+Хвосты VM-проверки Windows 0.7.5 (ночь 01→02.01.2027, отчёт
+`windows-vm-report-2027-01-02.md`): запуск без UTF-8-режима (ярлык, автозапуск)
+терял кириллицу в названиях, а `--help` с перенаправлением падал на cp1252.
+
+### Исправлено
+
+- Кириллица в названиях при запуске без UTF-8-режима (Run key, ярлык, `pythonw`):
+  `yt-dlp` печатал вывод в ANSI-кодировке машины (cp1252 на en-US), непечатаемые
+  символы выпадали из строк `Destination:`/`ExtractAudio Destination:`, и в
+  очередь/историю/тост/лог попадало обрезанное название («DeepSeek -» вместо
+  полного заголовка ролика VK) при правильном имени файла на диске.
+  `yt_dlp_runner._yt_dlp_env()` выставляет дочернему `PYTHONUTF8=1` и
+  `PYTHONIOENCODING=utf-8` (загрузка, `_yt_dlp_version`, `_impersonate_targets`),
+  вывод читается с `encoding="utf-8", errors="replace"`.
+- `--help` с перенаправленным выводом (`my_ytd.exe --help > help.txt`, GUI-твин
+  тоже) падал с `UnicodeEncodeError` на cp1252: `application/cli.configure_stdio()`
+  в начале `main()` переключает stdout/stderr на UTF-8 с `errors="replace"`
+  (потоки без `reconfigure` пропускаются — pythonw с `sys.stdout is None`).
+- Проба сети через `curl` на Windows всегда падала: `--output /dev/null` не
+  понимается нативным curl без MSYS-трансляции, а stderr MSYS-curl в UTF-8 не
+  декодировался как cp1252 — сеть определялась только фолбэком urllib. Теперь
+  `--output os.devnull` (`NUL` на Windows) и чтение вывода в UTF-8
+  (`network_monitor._probe_with_curl`).
+- Вкладка «Горячие клавиши» на Windows показывала Linux-инструкцию (niri,
+  `Mod+Shift+O`, `my_ytd.service`): `settings_view.hotkeys_markup(platform)` даёт
+  для Windows текст про ярлык в реестре (`HKCU\...\Run\my_ytD`, запуск с
+  `--hidden`) и `my_ytd.exe --settings`; Linux-текст прежний.
+
+### Тесты
+
+- `test_run_once_asks_yt_dlp_for_utf8_output` (env/кодировка и полный title с
+  кириллицей), проверки env/encoding в `test_yt_dlp_version_runs_version_flag_and_caches`
+  и `test_impersonate_probe_runs_list_targets`;
+  `test_configure_stdio_*` (`test_cli.py`),
+  `test_main_help_writes_utf8_when_stdout_is_cp1252` (`test_instance_inbox.py`);
+  `test_probe_curl_outputs_to_os_devnull` (`test_resilience.py`);
+  `test_hotkeys_page_follows_os` (`test_config_sources.py`).
+
+Проверка: хост-прогон 532 passed, 15 skipped, ruff чисто; механизм (cp1252 у
+yt-dlp/`--help`, `--output /dev/null`, env) подтверждён в гостевой Windows
+(VM-прогон 0.7.5, cmd 061–066). e2e-повтор фиксов в VM отложен: пул 4.5Г не
+открывался, системный `llama-server.service` держит резерв (скрипт `chk-076.sh`
+готов; см. `windows-vm-report-2027-01-02.md`).
+
 ## [0.7.5] - 2027-01-01
 
 `--impersonate` на YouTube: capability-guard и деградация без флага.
@@ -23,11 +69,11 @@
   во время этой попытки возвращает `cancelled=True`.
 - Тесты: `tests/test_impersonate_guard.py` (разбор таблицы целей, guard в `build_args`,
   ретрай без флага в `run()`, проводка `impersonate=False` в `_run_once`); файл добавлен
-  в core-набор `linux-no-nix`.
+  в core-гейт `linux-no-nix`.
 
 ## [0.7.4] - 2027-01-01
 
-Хвосты проверки на Windows 11 VM (найдены 01.01.2027).
+Хвосты VM-проверки Windows 0.7.2 (найдены 01.01.2027, отчёт `windows-smoke-2027-01-01.md`).
 
 ### Добавлено
 
@@ -39,10 +85,9 @@
 - Файл-лог при запуске без консоли (Windows: GUI-твин `my_ytd-gui.exe`,
   автозапуск, `pythonw`): логгеры `my_ytd.*` пишутся в `RotatingFileHandler`
   (512 КБ × 2, UTF-8) в каталоге конфига — `%APPDATA%\my_ytd\my_ytd.log` на
-  Windows, `~/.config/my_ytd/my_ytd.log` на Linux
-  (`infrastructure/logging_setup.py`, `platform_paths.log_path`). Консольный
-  вывод прежний; если файл недоступен — WARNING и работа без файл-лога.
-  `main()` настраивает лог до single-instance.
+  Windows, `~/.config/my_ytd/my_ytd.log` на Linux (`infrastructure/logging_setup.py`,
+  `platform_paths.log_path`). Консольный вывод прежний; если файл недоступен —
+  WARNING и работа без файл-лога. `main()` настраивает лог до single-instance.
 
 ### Исправлено
 
@@ -52,9 +97,9 @@
   чтения (`ClipboardMonitor._poll`). Ссылка, лежавшая в буфере до запуска,
   по-прежнему не скачивается сама.
 - Настройки → «Команда открытия папки»: подсказка и плейсхолдер зависят от ОС —
-  `explorer {path}` на Windows, `open {path}` на macOS,
-  `kitty --directory {path} yazi` на Linux (`open_folder_command_hints` в
-  `presentation/views/settings_view.py`); раньше всегда показывался Linux-пример.
+  `explorer {path}` на Windows, `open {path}` на macOS, `kitty --directory {path} yazi`
+  на Linux (`open_folder_command_hints` в `presentation/views/settings_view.py`);
+  раньше всегда показывался Linux-пример.
 
 ## [0.7.3] - 2027-01-01
 
@@ -67,7 +112,7 @@
   на Linux/macOS kwargs пустой. Найдено VM-проверкой 0.7.2.
 - Тест `test_build_args_audio_uses_distinct_output_template` больше не зависит от ОС:
   на Windows `build_args` нормализует `/tmp/...` в абсолютный путь, и сравнение полной
-  строки падало (тест не входил в Windows-CI, поэтому не ловился).
+  строки падало (тест не входил в Windows-гейт, поэтому не ловился в CI).
 
 ## [0.7.2] - 2027-01-01
 
@@ -374,7 +419,7 @@
 ### Инфраструктура
 
 - Линтеры: `ruff` (check + format, конфиг `ruff.toml`) для `src/` и `tests/`,
-  `shellcheck` для `scripts/*.sh`; в devShell и в CI перед тестами. Импорты
+  `shellcheck` для `scripts/*.sh`; в devShell и в CI-гейте перед тестами. Импорты
   отсортированы, неиспользуемые импорты и переменные убраны, код отформатирован.
 - CI проверяет `nix flake check --no-build`, eval `homeModules.default` и собирает
   `packages.default` вместе с `packages.live-smoke`.

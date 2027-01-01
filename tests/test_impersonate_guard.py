@@ -92,6 +92,10 @@ def test_impersonate_probe_runs_list_targets(monkeypatch):
         "--ignore-config",
         "--list-impersonate-targets",
     ]
+    # Опрос идёт с UTF-8-выводом, как и загрузка (см. _yt_dlp_env).
+    assert seen["encoding"] == "utf-8"
+    assert seen["env"]["PYTHONUTF8"] == "1"
+    assert seen["env"]["PYTHONIOENCODING"] == "utf-8"
 
 
 def test_impersonate_probe_reads_available_rows(monkeypatch):

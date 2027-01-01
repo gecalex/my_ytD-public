@@ -31,6 +31,40 @@ def open_folder_command_hints(platform: str | None = None) -> tuple[str, str]:
     return _OPEN_FOLDER_HINTS.get(kind, _OPEN_FOLDER_HINTS[platform_module.LINUX])
 
 
+# Текст вкладки «Горячие клавиши»: niri/systemd-инструкция верна только для
+# Linux; на Windows автозапуск — ярлык в реестре, глобального хоткея нет.
+_HOTKEYS_TEXT_LINUX = (
+    "Для открытия настроек <b>my_ytD</b> нажмите <tt>Mod+Shift+O</tt>.\n"
+    "\n"
+    "Биндинг (добавлен в <tt>~/.config/niri/config.kdl</tt>):\n"
+    "\n"
+    '<tt>binds { Mod+Shift+O { spawn "my_ytd" "--settings" ; } }</tt>\n'
+    "\n"
+    "Приложение запускается в фоне при входе в сессию "
+    "(systemd-юнит <tt>my_ytd.service</tt>), по хоткею "
+    "открывается окно на вкладке «Настройки»."
+)
+_HOTKEYS_TEXT_WINDOWS = (
+    "Автозапуск <b>my_ytD</b> на Windows — ярлык в реестре "
+    "(<tt>HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run</tt>, имя "
+    "<tt>my_ytD</tt>): при входе в систему приложение стартует скрыто "
+    "(<tt>--hidden</tt>), окно не открывается.\n"
+    "\n"
+    "Глобальная горячая клавиша на Windows не назначается. Чтобы открыть окно "
+    "уже запущенного приложения на вкладке «Настройки», выполни "
+    "<tt>my_ytd.exe --settings</tt> — аргумент передаётся работающему "
+    "экземпляру."
+)
+
+
+def hotkeys_markup(platform: str | None = None) -> str:
+    """Текст вкладки «Горячие клавиши» по ОС: niri/systemd — только Linux."""
+    kind = platform_module.current_os(platform)
+    if kind == platform_module.WINDOWS:
+        return _HOTKEYS_TEXT_WINDOWS
+    return _HOTKEYS_TEXT_LINUX
+
+
 class SettingsView(Gtk.Box):
     __gtype_name__ = "MyYtdSettingsView"
 
@@ -336,17 +370,7 @@ class SettingsView(Gtk.Box):
 
     def _build_hotkeys_page(self) -> None:
         label = Gtk.Label()
-        label.set_markup(
-            "Для открытия настроек <b>my_ytD</b> нажмите <tt>Mod+Shift+O</tt>.\n"
-            "\n"
-            "Биндинг (добавлен в <tt>~/.config/niri/config.kdl</tt>):\n"
-            "\n"
-            '<tt>binds { Mod+Shift+O { spawn "my_ytd" "--settings" ; } }</tt>\n'
-            "\n"
-            "Приложение запускается в фоне при входе в сессию "
-            "(systemd-юнит <tt>my_ytd.service</tt>), по хоткею "
-            "открывается окно на вкладке «Настройки»."
-        )
+        label.set_markup(hotkeys_markup())
         label.set_wrap(True)
         label.set_margin_top(12)
         label.set_margin_bottom(12)

@@ -17,6 +17,7 @@ from gi.repository import Adw, Gio, GLib
 
 from .application.choice import apply_choice, decode_action_target
 from .application.cli import (
+    configure_stdio,
     format_usage,
     format_version,
     parse_cli_args,
@@ -223,6 +224,9 @@ def _print_out(text: str) -> None:
 
 
 def main():
+    # UTF-8 до --help/--version и до настройки лога: иначе перенаправленный
+    # вывод на Windows в ANSI-кодировке (cp1252) падает на кириллице.
+    configure_stdio()
     args = sys.argv[1:]
     # --help/--version — до GUI и до single-instance: иначе запуск уходил в
     # Gtk-приложение (или в уже работающий экземпляр) и висел без справки.

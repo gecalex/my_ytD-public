@@ -352,6 +352,25 @@ def test_open_folder_hint_follows_os():
     assert "open" in macos_subtitle
 
 
+def test_hotkeys_page_follows_os():
+    """На Windows вкладка «Горячие клавиши» не должна слать к niri/systemd.
+
+    VM-проверка 01.01.2027: на Windows показывался Linux-текст про
+    `~/.config/niri/config.kdl`, `Mod+Shift+O` и `my_ytd.service`.
+    """
+    windows = settings_view.hotkeys_markup("win32")
+    linux = settings_view.hotkeys_markup("linux")
+
+    assert "niri" not in windows
+    assert "systemd" not in windows
+    assert "Mod+Shift+O" not in windows
+    assert "Автозапуск" in windows
+    assert "--settings" in windows
+    assert "niri" in linux
+    assert "Mod+Shift+O" in linux
+    assert "my_ytd.service" in linux
+
+
 def test_open_folder_entry_uses_os_hint(monkeypatch):
     monkeypatch.setattr(
         settings_view.platform_module,

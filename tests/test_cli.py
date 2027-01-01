@@ -1,3 +1,4 @@
+import io
 import os
 import sys
 
@@ -7,6 +8,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
 
 from my_ytd import __version__
 from my_ytd.application.cli import (
+    configure_stdio,
     format_usage,
     format_version,
     parse_cli_args,
@@ -145,3 +147,28 @@ def test_format_usage_uses_program_name():
 
 def test_format_version_matches_package_version():
     assert format_version() == f"my_ytd {__version__}"
+
+
+def test_configure_stdio_reconfigures_cp1252_stream_to_utf8():
+    """Перенаправленный вывод Windows (cp1252) не должен падать на кириллице."""
+    buffer = io.BytesIO()
+    stream = io.TextIOWrapper(buffer, encoding="cp1252", errors="strict")
+
+    configure_stdio((stream,))
+    stream.write("Использование:\n")
+    stream.flush()
+
+    assert buffer.getvalue() == "Использование:\n".encode("utf-8")
+
+
+def test_configure_stdio_skips_streams_without_reconfigure():
+    """pythonw (sys.stdout is None) и заглушки без reconfigure не роняют запуск."""
+    configure_stdio((object(), None))
+
+
+def test_configure_stdio_ignores_reconfigure_errors():
+    class Broken:
+        def reconfigure(self, **_kwargs):
+            raise ValueError("closed")
+
+    configure_stdio((Broken(),))

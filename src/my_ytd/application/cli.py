@@ -1,4 +1,5 @@
-from typing import List, Tuple
+import sys
+from typing import Any, Iterable, List, Tuple
 
 from .. import __version__
 from .sources import match_url
@@ -41,6 +42,28 @@ def format_usage(program: str = "my_ytd") -> str:
 def format_version() -> str:
     """Строка ``my_ytd <версия>`` для ``--version``."""
     return f"my_ytd {__version__}"
+
+
+def configure_stdio(streams: Iterable[Any] | None = None) -> None:
+    """Перевести текстовые потоки на UTF-8 с заменой непечатаемых символов.
+
+    На Windows вне UTF-8-режима (запуск из ярлыка/автозапуска, cmd, PowerShell)
+    перенаправленный stdout/stderr пишется в ANSI-кодировке машины (cp1252 на
+    en-US): ``my_ytd --help > help.txt`` падал с ``UnicodeEncodeError`` на
+    кириллице, а сообщения лога теряли русский текст. Интерактивная консоль
+    Windows и так UTF-8 (PEP 528), для неё правка безвредна. Потоки без
+    ``reconfigure`` (pythonw, тестовые заглушки) пропускаются.
+    """
+    if streams is None:
+        streams = (sys.stdout, sys.stderr)
+    for stream in streams:
+        reconfigure = getattr(stream, "reconfigure", None)
+        if reconfigure is None:
+            continue
+        try:
+            reconfigure(encoding="utf-8", errors="replace")
+        except (OSError, ValueError):
+            continue
 
 
 def resolve_start_hidden(*, activated: bool, hidden: bool, was_hidden: bool) -> bool:

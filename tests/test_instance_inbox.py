@@ -1,3 +1,4 @@
+import io
 import os
 import sys
 
@@ -205,6 +206,25 @@ def test_main_help_without_stdout_does_not_crash(monkeypatch):
     monkeypatch.setattr(sys, "stdout", None)
 
     assert main_module.main() == 0
+
+
+def test_main_help_writes_utf8_when_stdout_is_cp1252(monkeypatch):
+    """Windows без PYTHONUTF8: перенаправленный --help падал на кириллице.
+
+    Воспроизведение VM-находки 01.01.2027: при ``my_ytd.exe --help > help.txt``
+    с ANSI-кодировкой cp1252 справка с русским текстом падала с
+    UnicodeEncodeError; main() должен переключить поток на UTF-8.
+    """
+    _forbid_app_and_instance(monkeypatch)
+    monkeypatch.setattr(sys, "argv", ["my_ytd", "--help"])
+    buffer = io.BytesIO()
+    stream = io.TextIOWrapper(buffer, encoding="cp1252", errors="strict")
+    monkeypatch.setattr(sys, "stdout", stream)
+
+    assert main_module.main() == 0
+
+    stream.flush()
+    assert "Использование:" in buffer.getvalue().decode("utf-8")
 
 
 def test_main_configures_logging_before_single_instance(monkeypatch):

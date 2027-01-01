@@ -285,6 +285,51 @@ def test_run_once_passes_no_window_flag_on_windows(item, monkeypatch):
     assert seen["creationflags"] == 0x08000000
 
 
+def test_run_once_asks_yt_dlp_for_utf8_output(item, monkeypatch):
+    """Кириллица в названиях не должна теряться без UTF-8-режима (VM 01.01.2027).
+
+    Запуск из ярлыка/автозапуска на Windows идёт без ``PYTHONUTF8``: stdout
+    yt-dlp получал cp1252, и в очередь/историю/тосты попадало обрезанное
+    название («DeepSeek -» вместо полного заголовка ролика VK). Дочернему
+    процессу выставляем UTF-8 и читаем вывод как UTF-8.
+    """
+    monkeypatch.setattr(
+        "my_ytd.infrastructure.yt_dlp_runner._find_yt_dlp", lambda: "yt-dlp"
+    )
+    monkeypatch.setattr(
+        "my_ytd.infrastructure.yt_dlp_runner._yt_dlp_version",
+        lambda _executable: "2026.08.19",
+    )
+    seen: dict = {}
+    title = "Трамп отменяет гранты ⧸⧸ DeepSeek - Революция в ИИ"
+
+    def fake_popen(*_args, **kwargs):
+        seen.update(kwargs)
+        return _FakePopen(
+            "[download] Destination: C:\\Users\\Quickemu\\Downloads\\my_ytD\\"
+            f"{title} [audio].mp4\n"
+        )
+
+    monkeypatch.setattr(
+        "my_ytd.infrastructure.yt_dlp_runner.subprocess.Popen", fake_popen
+    )
+    titles: list[str] = []
+
+    result = YtDlpRunner._run_once(
+        replace(item, audio_only=True),
+        FakeConfig(),
+        on_progress=lambda _pct: None,
+        on_title=titles.append,
+    )
+
+    assert seen["encoding"] == "utf-8"
+    assert seen["errors"] == "replace"
+    assert seen["env"]["PYTHONUTF8"] == "1"
+    assert seen["env"]["PYTHONIOENCODING"] == "utf-8"
+    assert result.title == title
+    assert titles == [title]
+
+
 def test_run_once_uses_merged_path_and_clean_title_for_dash(item, monkeypatch):
     """Регрессия: при DASH-слиянии в очередь/историю попадало «Title.f251»."""
     monkeypatch.setattr(
@@ -973,15 +1018,20 @@ def test_parse_yt_dlp_version(version_cache):
 
 def test_yt_dlp_version_runs_version_flag_and_caches(monkeypatch, version_cache):
     calls: list[list[str]] = []
+    seen: dict = {}
 
-    def fake_run(argv, **_kwargs):
+    def fake_run(argv, **kwargs):
         calls.append(argv)
+        seen.update(kwargs)
         return SimpleNamespace(returncode=0, stdout="2026.08.19\n")
 
     monkeypatch.setattr(version_cache.subprocess, "run", fake_run)
 
     assert version_cache._yt_dlp_version("yt-dlp") == "2026.08.19"
     assert calls == [["yt-dlp", "--version"]]
+    assert seen["encoding"] == "utf-8"
+    assert seen["env"]["PYTHONUTF8"] == "1"
+    assert seen["env"]["PYTHONIOENCODING"] == "utf-8"
     # Повторный вызов берёт кэш, а не запускает бинарь заново.
     assert version_cache._yt_dlp_version("yt-dlp") == "2026.08.19"
     assert len(calls) == 1
