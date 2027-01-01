@@ -152,7 +152,9 @@ def test_format_version_matches_package_version():
 def test_configure_stdio_reconfigures_cp1252_stream_to_utf8():
     """Перенаправленный вывод Windows (cp1252) не должен падать на кириллице."""
     buffer = io.BytesIO()
-    stream = io.TextIOWrapper(buffer, encoding="cp1252", errors="strict")
+    # newline="\n": на Windows TextIOWrapper иначе превращает \n в \r\n,
+    # а тест проверяет именно перекодировку cp1252 → UTF-8.
+    stream = io.TextIOWrapper(buffer, encoding="cp1252", errors="strict", newline="\n")
 
     configure_stdio((stream,))
     stream.write("Использование:\n")
