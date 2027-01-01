@@ -23,6 +23,14 @@ def test_current_os_defaults_to_sys_platform(monkeypatch):
     assert platform_module.current_os() == platform_module.MACOS
 
 
+def test_no_window_kwargs_hides_child_console_only_on_windows():
+    assert platform_module.no_window_kwargs("win32") == {
+        "creationflags": platform_module.CREATE_NO_WINDOW
+    }
+    assert platform_module.no_window_kwargs("linux") == {}
+    assert platform_module.no_window_kwargs("darwin") == {}
+
+
 def test_linux_config_dir_is_xdg_like_before(monkeypatch):
     monkeypatch.setenv("HOME", "/home/tester")
     monkeypatch.delenv("XDG_CONFIG_HOME", raising=False)

@@ -14,6 +14,7 @@ from gi.repository import GLib, GObject
 
 from ..application.config_service import ConfigService
 from ..application.sources import SOURCES
+from . import platform as platform_module
 
 gi.require_version("GObject", "2.0")
 gi.require_version("GLib", "2.0")
@@ -259,6 +260,7 @@ class NetworkMonitor(GObject.GObject):
             capture_output=True,
             text=True,
             timeout=PROBE_TIMEOUT_SECONDS + 2,
+            **platform_module.no_window_kwargs(),
         )
         if result.returncode != 0:
             return False

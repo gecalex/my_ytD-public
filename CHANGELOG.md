@@ -4,6 +4,19 @@
 версии — [SemVer](https://semver.org/lang/ru/). Версия пакета задаётся в `flake.nix`,
 `pyproject.toml` и `src/my_ytd/__init__.py` и должна совпадать с тегом `vX.Y.Z`.
 
+## [0.7.3] - 2027-01-01
+
+### Исправлено
+
+- Windows: дочерние процессы приложения (`yt-dlp`, `curl`-проба сети, PowerShell-опрос
+  буфера) больше не открывают собственные чёрные консольные окна, когда само приложение
+  запущено без консоли (GUI-твин `my_ytd-gui.exe`, ярлык, автозапуск): `subprocess`
+  получает `creationflags=CREATE_NO_WINDOW` на Windows (`platform.no_window_kwargs`),
+  на Linux/macOS kwargs пустой. Найдено VM-проверкой 0.7.2.
+- Тест `test_build_args_audio_uses_distinct_output_template` больше не зависит от ОС:
+  на Windows `build_args` нормализует `/tmp/...` в абсолютный путь, и сравнение полной
+  строки падало (тест не входил в Windows-CI, поэтому не ловился).
+
 ## [0.7.2] - 2027-01-01
 
 ### Исправлено

@@ -94,6 +94,7 @@ def _yt_dlp_version(executable: str) -> Optional[str]:
             text=True,
             timeout=5,
             check=False,
+            **platform_module.no_window_kwargs(),
         )
     except (OSError, subprocess.SubprocessError):
         return None
@@ -550,6 +551,7 @@ class YtDlpRunner:
                 text=True,
                 bufsize=1,
                 universal_newlines=True,
+                **platform_module.no_window_kwargs(),
             )
         except Exception as exc:  # pragma: no cover - tested via mock
             return RunResult(

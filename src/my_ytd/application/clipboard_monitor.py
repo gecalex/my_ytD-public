@@ -169,6 +169,7 @@ class ClipboardMonitor:
                 capture_output=True,
                 timeout=POLL_TIMEOUT_SECONDS,
                 check=False,
+                **platform_module.no_window_kwargs(),
             )
         except (OSError, subprocess.SubprocessError) as exc:
             logger.debug("Буфер обмена: ошибка чтения %s: %s", command[0], exc)

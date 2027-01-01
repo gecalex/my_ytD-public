@@ -156,10 +156,12 @@ def test_build_args_audio_uses_distinct_output_template(item, monkeypatch):
     video_out = video_args[video_args.index("-o") + 1]
     audio_out = audio_args[audio_args.index("-o") + 1]
 
-    assert video_out == os.path.join(FakeConfig.download_path, "%(title)s.%(ext)s")
-    assert audio_out == os.path.join(
-        FakeConfig.download_path, "%(title)s [audio].%(ext)s"
-    )
+    # Сравниваем имена и каталог, а не полную строку: на Windows build_args
+    # нормализует «/tmp/...» в абсолютный путь вида C:\tmp\... (ntpath.isabs
+    # для «/tmp» в Python 3.13+ False) — тест не должен зависеть от ОС.
+    assert os.path.basename(video_out) == "%(title)s.%(ext)s"
+    assert os.path.basename(audio_out) == "%(title)s [audio].%(ext)s"
+    assert os.path.dirname(video_out) == os.path.dirname(audio_out)
     assert audio_out != video_out
 
 
@@ -236,6 +238,41 @@ def test_run_once_strips_audio_suffix_from_title(item, monkeypatch):
     assert titles == ["Песня"]
     assert result.success is True
     assert result.title == "Песня"
+
+
+def test_run_once_passes_no_window_flag_on_windows(item, monkeypatch):
+    """GUI-твин (pythonw) не должен показывать чёрное окно yt-dlp."""
+    monkeypatch.setattr(
+        "my_ytd.infrastructure.yt_dlp_runner._find_yt_dlp", lambda: "yt-dlp"
+    )
+    monkeypatch.setattr(
+        "my_ytd.infrastructure.yt_dlp_runner._yt_dlp_version",
+        lambda _executable: "2026.08.19",
+    )
+    seen: dict = {}
+
+    def fake_popen(*_args, **kwargs):
+        seen.update(kwargs)
+        return _FakePopen("[download] Destination: /tmp/x/Видео.mp4\n")
+
+    monkeypatch.setattr(
+        "my_ytd.infrastructure.yt_dlp_runner.subprocess.Popen", fake_popen
+    )
+    monkeypatch.setattr(
+        "my_ytd.infrastructure.yt_dlp_runner.platform_module.current_os",
+        lambda *_args: "windows",
+    )
+
+    result = YtDlpRunner._run_once(
+        item,
+        FakeConfig(),
+        on_progress=lambda _pct: None,
+        on_title=lambda _t: None,
+    )
+
+    assert result.success is True
+    # CREATE_NO_WINDOW: на Linux-хосте константы в subprocess нет, значение Win32 фиксировано.
+    assert seen["creationflags"] == 0x08000000
 
 
 def test_run_once_uses_merged_path_and_clean_title_for_dash(item, monkeypatch):

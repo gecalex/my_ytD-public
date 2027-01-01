@@ -13,6 +13,7 @@ import ctypes
 import logging
 import os
 import shutil
+import subprocess
 import sys
 from collections.abc import Callable, Mapping
 
@@ -24,6 +25,24 @@ WINDOWS = "windows"
 
 # Формат буфера обмена Windows для Unicode-текста (WinUser.h).
 CF_UNICODETEXT = 13
+
+# Флаг Win32 `CREATE_NO_WINDOW` (значение стабильно с Windows 2000; в
+# `subprocess` появляется только на Windows). Нужен дочерним консольным
+# процессам (yt-dlp, curl, PowerShell), когда у самого приложения консоли нет —
+# из GUI-твина `my_ytd-gui.exe` (pythonw) или автозапуска: иначе каждый такой
+# процесс получает своё чёрное окно.
+CREATE_NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000)
+
+
+def no_window_kwargs(platform: str | None = None) -> dict[str, int]:
+    """kwargs для ``subprocess``, скрывающие консольное окно на Windows.
+
+    На Linux/macOS консольных окон у дочерних процессов не бывает, там
+    возвращается пустой словарь (``creationflags`` там вообще запрещён).
+    """
+    if current_os(platform) != WINDOWS:
+        return {}
+    return {"creationflags": CREATE_NO_WINDOW}
 
 
 def current_os(platform: str | None = None) -> str:
