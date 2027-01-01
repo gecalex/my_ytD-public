@@ -62,6 +62,16 @@ def item():
     return DownloadItem(url="https://www.youtube.com/watch?v=dQw4w9WgXcQ")
 
 
+@pytest.fixture(autouse=True)
+def _impersonate_target_available(monkeypatch):
+    """Юнит-тесты не опрашивают настоящий yt-dlp: цель --impersonate доступна."""
+    monkeypatch.setattr(
+        yt_dlp_runner_module,
+        "impersonate_target_available",
+        lambda executable, target: True,
+    )
+
+
 def test_build_args_video_default(item, monkeypatch):
     monkeypatch.setattr(
         "my_ytd.infrastructure.yt_dlp_runner._find_yt_dlp", lambda: "yt-dlp"

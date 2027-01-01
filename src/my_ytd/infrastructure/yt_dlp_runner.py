@@ -63,6 +63,80 @@ def _find_yt_dlp() -> str:
     raise RuntimeError("yt-dlp executable not found")
 
 
+# --impersonate требует yt-dlp, собранный с curl_cffi. Без него бинарь падает
+# на старте («Impersonate target "chrome" is not available»), поэтому список
+# целей спрашиваем у самого бинаря один раз на процесс: таблица
+# `--list-impersonate-targets` перечисляет и недоступные строки с пометкой
+# «(unavailable)».
+@functools.lru_cache(maxsize=None)
+def _impersonate_targets(executable: str) -> Optional[frozenset[str]]:
+    """Доступные цели --impersonate у yt-dlp или None, если опрос не удался."""
+    try:
+        completed = subprocess.run(
+            [executable, "--ignore-config", "--list-impersonate-targets"],
+            capture_output=True,
+            text=True,
+            errors="replace",
+            timeout=10,
+            check=False,
+            **platform_module.no_window_kwargs(),
+        )
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if completed.returncode != 0:
+        return None
+    output = "\n".join((completed.stdout or "", completed.stderr or ""))
+    targets = set()
+    for line in output.splitlines():
+        stripped = line.strip()
+        if not stripped or stripped.startswith(("Client", "[", "-")):
+            continue
+        parts = stripped.split()
+        if len(parts) < 3 or "(unavailable)" in stripped:
+            continue
+        targets.add(parts[0].lower())
+    return frozenset(targets)
+
+
+def impersonate_target_available(executable: str, target: str) -> bool:
+    """Поддерживает ли этот yt-dlp цель --impersonate <target>.
+
+    Неудачный опрос (старый бинарь без --list-impersonate-targets, таймаут,
+    бинарь не найден) — это «неизвестно», а не «нет»: флаг остаётся в argv, а
+    если он всё же не поддерживается, run() поймает ошибку и повторит без него.
+    """
+    targets = _impersonate_targets(executable)
+    if targets is None:
+        return True
+    name = target.lower()
+    for available in targets:
+        if available == name or available.startswith(name + "-"):
+            return True
+    log.warning(
+        "yt-dlp %s не поддерживает --impersonate %s — запуск без impersonation",
+        executable,
+        target,
+    )
+    return False
+
+
+def _effective_impersonate_target(
+    item: DownloadItem, executable: Optional[str] = None
+) -> Optional[str]:
+    """Цель --impersonate для элемента или None (источник не просит/yt-dlp не умеет)."""
+    target = _source_for_item(item).impersonate
+    if not target:
+        return None
+    if executable is None:
+        try:
+            executable = _find_yt_dlp()
+        except RuntimeError:
+            return target
+    if not impersonate_target_available(executable, target):
+        return None
+    return target
+
+
 # Версия yt-dlp, с которой приложение проверено: фикс SABR/403 для YouTube
 # (spec-fix-ytdlp-player-client-format) пришёл в апстрим 2026.08.19. Старый
 # бинарь из PATH/профиля тоже может стоять; тогда предупреждаем в журнале.
@@ -162,6 +236,12 @@ BOT_WALL_HINT = (
     "YouTube просит подтвердить, что ты не бот — проверь, что VPN включён "
     "(или прокси в настройках), и повтори загрузку."
 )
+
+# --impersonate сняли/он не сработал: yt-dlp ругается на impersonation/curl_cffi
+# (нет зависимости, старый бинарь) или упорные 403/429 — повод один раз
+# попробовать без флага.
+_IMPERSONATE_ERROR_RE = re.compile(r"impersonat|curl_cffi", re.IGNORECASE)
+_TRANSIENT_HTTP_RE = re.compile(r"HTTP Error (403|429)")
 
 
 def format_error_tail(lines: list[str]) -> str:
@@ -345,8 +425,14 @@ class YtDlpRunner:
         return stem if sep and stem else base
 
     @staticmethod
-    def build_args(item: DownloadItem, config) -> list[str]:
-        """Build yt-dlp argv from config without executing it."""
+    def build_args(
+        item: DownloadItem, config, *, impersonate: bool = True
+    ) -> list[str]:
+        """Build yt-dlp argv from config without executing it.
+
+        ``impersonate=False`` — попытка без ``--impersonate`` (ретрай, когда
+        флаг оказался нерабочим).
+        """
         executable = _find_yt_dlp()
         download_dir = config.download_path
         audio = YtDlpRunner._is_audio(item, config)
@@ -364,8 +450,11 @@ class YtDlpRunner:
         # Ambient ~/.config/yt-dlp/config и /etc/yt-dlp.conf не должны
         # подмешивать флаги (уже ловили self-inflicted player_client).
         args = [executable, "--ignore-config"]
-        if source.impersonate:
-            args.extend(["--impersonate", source.impersonate])
+        target = (
+            _effective_impersonate_target(item, executable) if impersonate else None
+        )
+        if target:
+            args.extend(["--impersonate", target])
         args.extend(
             [
                 "--no-warnings",
@@ -474,6 +563,7 @@ class YtDlpRunner:
                 error_message=playlist_error,
             )
 
+        target = _effective_impersonate_target(item)
         result = None
         attempts = len(cls._RETRY_DELAYS_SECONDS) + 1
         for attempt in range(attempts):
@@ -507,7 +597,36 @@ class YtDlpRunner:
                 cancel_event=cancel_event,
             )
             if not cls._is_transient_http_error(result):
-                return result
+                break
+
+        if (
+            target
+            and result is not None
+            and cls._should_retry_without_impersonation(result)
+        ):
+            if cancel_event is not None and cancel_event.is_set():
+                return RunResult(
+                    item_id=item.id,
+                    success=False,
+                    cancelled=True,
+                    title=item.title,
+                    error_message="Cancelled",
+                )
+            log.warning(
+                "yt-dlp failed with --impersonate %s (%s); "
+                "retrying once without impersonation",
+                target,
+                item.url,
+            )
+            result = cls._run_once(
+                item,
+                config,
+                on_progress=on_progress,
+                on_title=on_title,
+                should_pause=should_pause,
+                cancel_event=cancel_event,
+                impersonate=False,
+            )
         return result
 
     @staticmethod
@@ -527,7 +646,29 @@ class YtDlpRunner:
             return False
         if _BOT_WALL_RE.search(result.error_message) is not None:
             return False
-        return re.search(r"HTTP Error (403|429)", result.error_message) is not None
+        return _TRANSIENT_HTTP_RE.search(result.error_message) is not None
+
+    @staticmethod
+    def _should_retry_without_impersonation(result: RunResult) -> bool:
+        """Пробовать ли после неудачи с --impersonate ещё раз без флага.
+
+        Бот-стена по IP от impersonation не лечится, а без флага YouTube шлёт
+        её ещё охотнее — попытку не тратим. Ошибка про impersonation/curl_cffi
+        или упорные 403/429 (флаг не помог после всех ретраев; дрейф отпечатка,
+        смена антибот-политик) — повод для одной попытки без флага.
+        """
+        if (
+            result.success
+            or result.cancelled
+            or result.paused
+            or result.error_message is None
+        ):
+            return False
+        if _BOT_WALL_RE.search(result.error_message) is not None:
+            return False
+        if _IMPERSONATE_ERROR_RE.search(result.error_message) is not None:
+            return True
+        return _TRANSIENT_HTTP_RE.search(result.error_message) is not None
 
     @classmethod
     def _run_once(
@@ -538,8 +679,9 @@ class YtDlpRunner:
         on_title: Callable[[str], None],
         should_pause: Optional[Callable[[], bool]] = None,
         cancel_event: Optional[threading.Event] = None,
+        impersonate: bool = True,
     ) -> RunResult:
-        args = cls.build_args(item, config)
+        args = cls.build_args(item, config, impersonate=impersonate)
         cls._log_yt_dlp_version(args[0])
         audio = cls._is_audio(item, config)
         log.info("yt-dlp start: %s", " ".join(args[1:]))

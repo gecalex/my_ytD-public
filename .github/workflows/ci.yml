@@ -190,6 +190,7 @@ jobs:
             tests/test_folder_opener.py \
             tests/test_notifications.py \
             tests/test_yt_dlp_runner.py \
+            tests/test_impersonate_guard.py \
             tests/test_clipboard_polling.py \
             tests/test_clipboard_monitor.py \
             tests/test_sources.py \

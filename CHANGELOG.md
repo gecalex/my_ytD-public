@@ -4,6 +4,27 @@
 версии — [SemVer](https://semver.org/lang/ru/). Версия пакета задаётся в `flake.nix`,
 `pyproject.toml` и `src/my_ytd/__init__.py` и должна совпадать с тегом `vX.Y.Z`.
 
+## [0.7.5] - 2027-01-01
+
+`--impersonate` на YouTube: capability-guard и деградация без флага.
+
+### Исправлено
+
+- `--impersonate chrome` больше не добавляется безусловно: `impersonate_target_available`
+  спрашивает у подобранного yt-dlp `--list-impersonate-targets` (кэш на процесс) и не
+  ставит флаг, если цели нет в таблице (бинарь без curl_cffi не падает на старте с
+  «Impersonate target "chrome" is not available»). Неудачный опрос (старый yt-dlp,
+  таймаут, бинарь не найден) трактуется как «неизвестно» — флаг остаётся, и его
+  ловит ретрай ниже.
+- Если загрузка с `--impersonate` всё же не удалась (ошибка про impersonation/curl_cffi
+  или упорные 403/429 после всех ретраев — дрейф отпечатка, смена антибот-политик),
+  `YtDlpRunner.run()` делает ещё одну попытку без флага (`build_args(...,
+  impersonate=False)`). Бот-стену и постоянные ошибки без флага не повторяем; отмена
+  во время этой попытки возвращает `cancelled=True`.
+- Тесты: `tests/test_impersonate_guard.py` (разбор таблицы целей, guard в `build_args`,
+  ретрай без флага в `run()`, проводка `impersonate=False` в `_run_once`); файл добавлен
+  в core-набор `linux-no-nix`.
+
 ## [0.7.4] - 2027-01-01
 
 Хвосты проверки на Windows 11 VM (найдены 01.01.2027).
